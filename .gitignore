@@ -1,0 +1,14 @@
+# Visual Studio / editors
+.vs/
+.vscode/
+*.suo
+*.user
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Dependencies / Netlify
+node_modules/
+.netlify/

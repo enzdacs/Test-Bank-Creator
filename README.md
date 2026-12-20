@@ -1,52 +1,69 @@
-v1.26.2
+# QuizMaster v2.1 (PWA)
 
-# 📚 QuizMaster: AI-Powered Test Bank Creator
+Landing page, then login or guest, then the app. Night theme only.
 
-**QuizMaster** is a comprehensive educational platform designed for students and educators to streamline the process of creating, managing, and studying academic content[cite: 4, 8]. The project leverages **Gemini AI** to automate question generation and provides a robust suite of tools for performance tracking and note-taking[cite: 4, 8].
+## Structure
+```
+public/                  the only folder Netlify publishes
+  index.html             landing page (animated)
+  login.html             log in, sign up, Google, forgot password, guest
+  app.html               the app
+  manifest.webmanifest   sw.js   (PWA)
+  css/  theme.css · landing.css · auth.css · app.css
+  js/   ui.js · firebase-config.js · auth-manager.js · database-manager.js · login.js · app.js · landing.js
+  assets/icons/
+netlify/functions/generate-questions.js   Gemini proxy (key stays on the server)
+netlify.toml · firestore.rules · .env.example · .gitignore · package.json
+```
 
----
+## What is new in this update
+- **Email change for every account, including old `@quizmaster.app` ones.** Manage Account > Profile > enter a real email (for example Gmail) > Change email. We send a confirmation link to the new address. The email changes after you open it. Google accounts keep their Google email.
+- **Log in with Google** on the login and sign-up tabs (popup, with automatic redirect if the popup is blocked).
+- Removed the "does not contain your email name" password rule.
+- **Manage Account** spacing rebuilt (sections, labels, hints, buttons).
+- **Landing page motion**: live sample quiz, drifting symbols, animated illustration per feature, scroll reveal. Motion is turned off for users who prefer reduced motion.
+- **States, used the same way everywhere**
+  - Loading: skeletons that match the content (banks, notes, analytics, AI result, first page load).
+  - Empty: says why it is empty and offers one next step button.
+  - Error: what went wrong, whose side, how to fix (toasts, inline blocks with Try again).
+  - Offline: banner explains what still works; last content stays on screen; edits sync when back online.
+  - Permission: Google pop-up blocked, copy blocked, login needed to share/import, permission denied. Each explains why and offers a way back.
+  - Session expired: dialog with reassurance that data is safe and will update after login.
+  - Validation: inline, under the exact field, with how to fix. Question imports name the exact question that needs fixing.
+  - Success: says what happened and what to do next (some include a next-step button).
+- Wording is short and consistent. No em dashes anywhere.
 
-## ✨ Core Features
+## One-time setup
+1. **Firebase Console**
+   - Authentication > Sign-in method: enable **Email/Password** and **Google** (choose a support email).
+   - Authentication > Settings > Authorized domains: add your Netlify and custom domains.
+   - Authentication > Settings > Password policy: require 8+ chars, upper, lower, number, symbol.
+   - Authentication > Templates: set the sender name; edit "Email address change" and "Verify email" text if you like.
+   - Firestore > Rules: paste `firestore.rules` and publish.
+2. **Netlify** > Environment variables: `GEMINI_API_KEY` (required). Optional: `ALLOWED_ORIGINS`, `REQUIRE_LOGIN_FOR_AI=true` with `FIREBASE_API_KEY`.
+3. Delete the old TinyMCE key in its dashboard (no longer used). Remove `.vs/` from GitHub: `git rm -r --cached .vs`.
+4. Deploy, then hard refresh once so the new service worker (cache `qm-v2`) takes over.
 
-### 1. AI Question Generation
-* **Smart Generation**: Utilize the built-in **Gemini AI** to create multiple-choice questions by simply providing a topic, subject, or difficulty level[cite: 4, 8].
-* **File-to-Quiz**: Upload PDF, images, or text documents; the AI will analyze the content to generate questions strictly based on your uploaded study materials[cite: 4, 8].
-* **Customizable Parameters**: Fine-tune your quizzes by selecting the number of questions, difficulty level (Easy, Medium, Hard), and the desired length of questions and answers[cite: 4, 8].
+## Exposed keys and endpoints (excluding Firebase)
+- No other API keys are in the published code.
+- Gemini key: only in the Netlify variable. The browser never sees it.
+- Public by design: `/.netlify/functions/generate-questions` (now checks origin, validates input, builds prompts on the server, optional login requirement) and pinned CDN scripts (Firebase, TinyMCE, DOMPurify, jsPDF, html2pdf).
+- Set a spending cap or quota alert on the Gemini key in Google AI Studio.
 
-### 2. Comprehensive Test Bank Management
-* **Bulk Creation**: Quickly create test banks by pasting questions in a standardized format[cite: 4, 8].
-* **Advanced Editing**: Modify existing test banks, add new questions, or delete outdated content through an intuitive modal interface[cite: 4, 8].
-* **Bank Search**: Easily navigate large collections of questions with a real-time search filter[cite: 4, 8].
+## What to test
+- **Email change**: legacy account > Profile > new Gmail > password > check the Gmail inbox > open link > log in with the new email. Wrong password shows an error. Existing email shows an inline error.
+- **Google**: sign up with Google, log out, log in again. Block pop-ups to see the redirect fallback. Google users see no password form and no email edit.
+- **Loading**: throttle the network in DevTools, reload the app, watch the skeletons.
+- **Empty**: new account or guest with no data: check Manage, Quiz, Study, Notes, Analytics.
+- **Errors**: turn the network off and try AI, share, import. Each says what to do.
+- **Offline**: install the app, go offline, reopen it. Banner shows; banks and notes still open; edits sync after reconnect.
+- **Session expired**: log in on two devices, change the password on one, use the other.
+- **Validation**: save a bank with no title, with a question that has 3 options, with no `*`.
+- **Success**: save a bank (Study now button), export, copy a share link, change password.
+- **Landing**: scroll the whole page; check reduced-motion (OS setting) and phone width.
 
-### 3. Dynamic Quiz & Study Modes
-* **Customizable Quizzes**: Set specific parameters for each session, including question count, timers, and shuffling for both questions and answer choices[cite: 4, 8].
-* **Immediate Feedback**: Enable "Immediate Mode" to see the correct answer right after submitting your choice during a quiz[cite: 4, 8].
-* **Study Mode (Flashcards)**: Transform your test banks into interactive flashcards for active recall, complete with shuffle and card-flipping mechanics[cite: 4, 8].
-* **Progress Saving**: Save ongoing quizzes to continue them later, ensuring your study sessions are never lost[cite: 2, 8].
-
-### 4. Rich-Text Study Notes
-* **Integrated Editor**: Use the **TinyMCE** rich-text editor to create, format, and organize your study notes[cite: 4, 8].
-* **Media Integration**: Support for importing images and viewing PDF notes directly within the application[cite: 4, 8].
-* **Flexible Exporting**: Export your notes into multiple formats, including **PDF, DOCX, TXT, and HTML**[cite: 8].
-
-### 5. Analytics & Performance Tracking
-* **Visual Data**: Track your progress over time with Bar Charts and Pie Charts showing your score distributions[cite: 4, 8].
-* **Detailed History**: Review every quiz attempt, including exact scores, percentages, and time durations for each test bank[cite: 8].
-* **Insightful Reviews**: Access a question-by-question breakdown of your finished quizzes to see exactly where you went wrong[cite: 8].
-
----
-
-## 🛠️ Technical Stack
-* **Frontend**: HTML5, CSS3 (with responsive design), and Vanilla JavaScript[cite: 4, 9].
-* **Backend & Storage**: **Firebase Authentication** for user accounts and **Firestore** for real-time database management[cite: 1, 2, 3].
-* **AI Engine**: **Gemini AI API** integrated via Netlify Functions for secure, serverless question generation[cite: 6, 8].
-* **Libraries**: 
-    * **TinyMCE**: For professional note editing[cite: 4].
-    * **jsPDF & html2pdf.js**: For high-quality PDF generation[cite: 4].
-
----
-
-## 🔒 User Security
-* **Personalized Accounts**: Secure sign-up and login system with case-sensitive username verification[cite: 1].
-* **Cloud Sync**: All test banks and notes are automatically synced to your account, allowing access from any device[cite: 2, 8].
-* **Collaborative Sharing**: Generate unique share codes to send test banks or notes to teammates for collaborative studying[cite: 2, 8].
+## Known limits
+- Offline edits use last-write-wins. If you edit on two devices while offline, the later sync wins.
+- Guest data is not merged into an account after sign-up.
+- Banks, notes, and attempts live in one Firestore document per user (1 MB limit).
+- Old `@quizmaster.app` accounts cannot receive emails until they add a real email.

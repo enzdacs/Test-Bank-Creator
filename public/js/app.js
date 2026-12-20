@@ -25,14 +25,13 @@ class QuizMasterApp {
     }
 
     init() {
-        this.loadData();
-        this.loadNotes();
-        this.loadDarkMode();
+        // Data is loaded after we know who is using the app (see boot())
+        this.dataLoaded = false;
         this.setupEventListeners();
-        this.updateTestBankList();
-        this.updateSelectOptions();
-        this.updateAnalytics();
-        this.setupAutoSaveOnUnload(); // Add auto-save on page refresh
+        this.setupConnectivity();
+        document.addEventListener('input', (e) => { if (e.target && e.target.id) this.unflag(e.target.id); });
+        document.addEventListener('change', (e) => { if (e.target && e.target.id) this.unflag(e.target.id); });
+        this.setupAutoSaveOnUnload();
     }
 
     // ============================================
@@ -45,7 +44,7 @@ class QuizMasterApp {
             const saved = localStorage.getItem('quizMasterNotes');
             if (saved) {
                 try {
-                    this.notes = JSON.parse(saved);
+                    this.notes = this.normalizeNotes(JSON.parse(saved));
                 } catch (error) {
                     console.error('Failed to load notes:', error);
                 }
@@ -59,8 +58,10 @@ class QuizMasterApp {
             localStorage.setItem('quizMasterNotes', JSON.stringify(this.notes));
             return true;
         }
+        if (!this.dataLoaded) return false;
         try {
             await dbManager.saveNotes(this.notes);
+            this.mirrorToDevice();
             return true;
         } catch (error) {
             console.error('Firebase notes save error:', error);
@@ -79,7 +80,7 @@ class QuizMasterApp {
         }
 
         if (!title) {
-            this.showToast('⚠️ Please enter a title', 'warning');
+            this.flag('noteTitle', 'Add a title so you can find this note later.');
             return;
         }
 
@@ -90,7 +91,7 @@ class QuizMasterApp {
         });
 
         if (isDuplicate) {
-            this.showToast('⚠️ Note name exists!', 'warning');
+            this.flag('noteTitle', 'You already have a note with this title. Change the title or open that note.');
             return;
         }
 
@@ -115,9 +116,9 @@ class QuizMasterApp {
             this.currentEditingNote = key; // The note is now "Existing", update the pointer
             this.noteHasChanges = false;
             this.updateNotesList();
-            this.showToast('✅ Note saved successfully!', 'success');
+            this.showToast('Note saved. Find it in your notes list.', 'success');
         } else {
-            this.showToast('❌ Save failed. Check storage.', 'error');
+            this.showToast('Could not save the note. Your device storage may be full. Free some space and try again.', 'error');
         }
     }
 
@@ -147,7 +148,7 @@ class QuizMasterApp {
                 const editedDate = new Date(note.lastModified);
                 const editedFormattedDate = `${String(editedDate.getMonth() + 1).padStart(2, '0')}/${String(editedDate.getDate()).padStart(2, '0')}/${editedDate.getFullYear()}`;
                 const editedFormattedTime = `${String(editedDate.getHours()).padStart(2, '0')}:${String(editedDate.getMinutes()).padStart(2, '0')}:${String(editedDate.getSeconds()).padStart(2, '0')}`;
-                editedHTML = `<p style="margin: 3px 0; font-size: 0.8em; color: #6c757d; font-style: italic;">Edited: ${editedFormattedDate} | ${editedFormattedTime}</p>`;
+                editedHTML = `<p style="margin: 3px 0; font-size: 0.8em; color: var(--text-muted); font-style: italic;">Edited: ${editedFormattedDate} | ${editedFormattedTime}</p>`;
             }
 
             // The innerHTML structure below is now identical to the Manage tab
@@ -158,34 +159,34 @@ class QuizMasterApp {
                     <div style="display: flex; justify-content: space-between; align-items: start; gap: 15px;">
                         <div class="bank-info-section" style="flex: 1;">
                             <p style="margin: 3px 0;">${isPDF ? 'PDF Document' : 'Note Document'}</p>
-                            <p style="margin: 3px 0; font-size: 0.8em; color: #6c757d; font-style: italic;">Created: ${formattedCreatedDate} | ${formattedCreatedTime}</p>
+                            <p style="margin: 3px 0; font-size: 0.8em; color: var(--text-muted); font-style: italic;">Created: ${formattedCreatedDate} | ${formattedCreatedTime}</p>
                             ${editedHTML}
                         </div>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-shrink: 0;">
-                            <button onclick="app.viewPDFNote('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" 
+                            <button data-act="viewPDFNote" 
                                 title="View" 
                                 style="background: #28a745; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">
                                 👁️
                             </button>
                             ${isPDF ? `
-                                <button onclick="app.showToast('PDF notes cannot be edited', 'info'); event.stopPropagation();" 
+                                <button onclick="app.showToast('PDF notes are view only. Create a new note to write your own.', 'info'); event.stopPropagation();" 
                                     title="Edit (N/A)" 
                                     style="background: #6c757d; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: not-allowed; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em; opacity: 0.6;">
                                     ✏️
                                 </button>
                             ` : `
-                                <button onclick="app.openNote('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" 
+                                <button data-act="openNote" 
                                     title="Edit" 
                                     style="background: #17a2b8; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">
                                     ✏️
                                 </button>
                             `}
-                            <button onclick="app.shareNote('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" 
+                            <button data-act="shareNote" 
                                 title="Share" 
                                 style="background: #667eea; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">
                                 🔗
                             </button>
-                            <button onclick="app.deleteNote('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" 
+                            <button data-act="deleteNote" 
                                 title="Delete" 
                                 style="background: #dc3545; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">
                                 🗑️
@@ -196,16 +197,17 @@ class QuizMasterApp {
                 
                 <div class="note-preview-content" style="display: none;">
                     ${!isPDF ? `
-                        <p style="margin: 5px 0; font-size: 0.9em; color: #6c757d; font-style: italic; line-height: 1.6;">
-                            ${preview}${preview.length >= 100 ? '...' : ''}
+                        <p style="margin: 5px 0; font-size: 0.9em; color: var(--text-muted); font-style: italic; line-height: 1.6;">
+                            ${UI.esc(preview)}${preview.length >= 100 ? '...' : ''}
                         </p>
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid #dee2e6; padding-top: 8px; font-size: 0.85em;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid var(--border); padding-top: 8px; font-size: 0.85em;">
                             <span>📊 ${wordCount} words</span>
                         </div>
-                    ` : '<p style="margin: 5px 0; font-size: 0.9em; color: #6c757d; font-style: italic;">Click "View" button to open PDF</p>'}
+                    ` : '<p style="margin: 5px 0; font-size: 0.9em; color: var(--text-muted); font-style: italic;">Click "View" button to open PDF</p>'}
                 </div>
             `;
 
+            this.bindCardActions(card, key);
             card.addEventListener('click', (e) => {
                 if (e.target.tagName === 'BUTTON' || e.target.closest('button')) return;
                 const defaultContent = card.querySelector('.bank-default-content');
@@ -223,7 +225,7 @@ class QuizMasterApp {
         });
 
         if (Object.keys(this.notes).length === 0) {
-            list.innerHTML = '<p style="text-align: center; padding: 40px; grid-column: 1 / -1; color: #6c757d;">No notes yet. Create your first note above! 📝</p>';
+            list.innerHTML = this.emptyState({ icon: '📝', title: 'No notes yet', text: 'Notes keep your study material next to your test banks. Write your first one.', label: 'Create a note', onclick: 'app.createNote()' });
         }
     }
 
@@ -289,10 +291,11 @@ class QuizMasterApp {
                     'lists', 'link', 'image', 'table', 'code', 'wordcount',
                     'searchreplace', 'fullscreen', 'insertdatetime', 'media'
                 ],
-                toolbar: 'undo redo | formatselect | bold italic underline strikethrough | ' +
+                toolbar: 'undo redo | blocks | bold italic underline strikethrough | ' +
                     'alignleft aligncenter alignright alignjustify | ' +
                     'bullist numlist outdent indent | link image table | ' +
                     'forecolor backcolor | removeformat | code fullscreen',
+                license_key: 'gpl',
                 branding: false,
                 promotion: false,
                 lists_indent_on_tab: true,
@@ -321,16 +324,15 @@ class QuizMasterApp {
             });
             
             this.tinymceInitialized = true;
-            console.log('TinyMCE initialized successfully');
         } catch (error) {
             console.error('TinyMCE initialization error:', error);
-            this.showToast('⚠️ Editor failed to load', 'error');
+            this.showToast('The editor did not load. This is usually a connection issue. Reload the page and try again.', 'error');
         }
     }
 
-    closeNoteEditor() {
+    async closeNoteEditor() {
         if (this.noteHasChanges) {
-            const confirmClose = confirm('You have unsaved changes. Close anyway?');
+            const confirmClose = await this.ask('You have unsaved changes. Close anyway?');
             if (!confirmClose) return;
         }
         
@@ -346,23 +348,24 @@ class QuizMasterApp {
     }
 
     async deleteNote(noteId) {
-        if (confirm('Are you sure you want to delete this note?')) {
+        if (await this.ask('Are you sure you want to delete this note?')) {
             delete this.notes[noteId];
             await this.saveNotes();
             this.updateNotesList();
-            this.showToast('🗑️ Note deleted', 'info');
+            this.showToast('Note deleted.', 'info');
         }
     }
 
     async shareNote(noteId) {
+        if (!this.requireOnline('Sharing')) return;
         if (!this.isLoggedIn) {
-            this.showToast('Please log in to share notes', 'warning');
+            this.needLogin('share notes', 'Share links are stored online, so they need an account. Links expire after 1 hour.');
             return;
         }
         
         const note = this.notes[noteId];
         if (!note) {
-            this.showToast('Note not found', 'error');
+            this.showToast('Could not find that note. It may have been deleted. Refresh and try again.', 'error');
             return;
         }
         
@@ -386,21 +389,31 @@ class QuizMasterApp {
         } catch (error) {
             this.hideLoading();
             console.error('Share error:', error);
-            this.showToast('Failed to create share link', 'error');
+            this.reportError(error, 'create the share link');
         }
     }
 
     // Export Note Function
     async exportNote() {
         if (!this.currentEditingNote) {
-            this.showToast('⚠️ No note is currently open', 'warning');
+            this.showToast('Open a note first, then export it.', 'warning');
             return;
         }
 
         const note = this.notes[this.currentEditingNote];
-        const exportFormat = prompt('Export as:\n1. PDF\n2. DOCX\n3. TXT\n4. HTML\n\nEnter number (1-4):', '1');
+        const exportFormat = await UI.choose({
+            title: 'Export note',
+            message: 'Choose a file format:',
+            icon: '📥',
+            options: [
+                { value: '1', icon: '📄', label: 'PDF', description: 'Best for printing and sharing' },
+                { value: '2', icon: '📝', label: 'DOCX', description: 'Opens in Microsoft Word' },
+                { value: '3', icon: '🗒️', label: 'TXT', description: 'Plain text only' },
+                { value: '4', icon: '🌐', label: 'HTML', description: 'Web page file' }
+            ]
+        });
 
-        if (!exportFormat || !['1', '2', '3', '4'].includes(exportFormat)) {
+        if (!exportFormat) {
             return;
         }
 
@@ -413,7 +426,7 @@ class QuizMasterApp {
             
             if (!content || content.trim() === '' || content === '<p></p>') {
                 this.hideLoading();
-                this.showToast('⚠️ Note content is empty', 'warning');
+                this.showToast('This note is empty. Add some text, then export it.', 'warning');
                 return;
             }
             
@@ -428,11 +441,11 @@ class QuizMasterApp {
             }
 
             this.hideLoading();
-            this.showToast('✅ Note exported successfully!', 'success');
+            this.showToast('Note exported. Check your downloads folder.', 'success');
         } catch (error) {
             this.hideLoading();
             console.error('Export error:', error);
-            this.showToast('❌ Export failed: ' + error.message, 'error');
+            this.showToast('Could not export the note. Try another format, or reload and try again.', 'error');
         }
     }
 
@@ -442,9 +455,9 @@ class QuizMasterApp {
         // Clean HTML with no extra padding/margins
         const htmlContent = `
             <div style="font-family: Arial, sans-serif; color: #000000; background: #ffffff;">
-                <h2 style="color: #667eea; margin: 0 0 15px 0; font-size: 20pt; border-bottom: 1px solid #eee; padding-bottom: 5px;">${title}</h2>
+                <h2 style="color: var(--accent); margin: 0 0 15px 0; font-size: 20pt; border-bottom: 1px solid #eee; padding-bottom: 5px;">${UI.esc(title)}</h2>
                 <div style="font-size: 12pt; line-height: 1.5; color: #000000;">
-                    ${content}
+                    ${UI.sanitize(content)}
                 </div>
             </div>
         `;
@@ -572,7 +585,7 @@ class QuizMasterApp {
                 margin: 0 auto; 
                 line-height: 1.6; 
             }
-            h1 { color: #667eea; }
+            h1 { color: var(--accent); }
             ul, ol {
                 margin: 10px 0;
                 padding-left: 30px;
@@ -591,7 +604,7 @@ class QuizMasterApp {
                 text-align: left; 
             }
             th { 
-                background-color: #667eea; 
+                background-color: var(--accent); 
                 color: white; 
             }
             img { 
@@ -630,25 +643,25 @@ class QuizMasterApp {
                 // Handle TXT files
                 const text = await file.text();
                 document.getElementById('noteContent').innerHTML = text.replace(/\n/g, '<br>');
-                this.showToast('✅ Text file imported!', 'success');
+                this.showToast('File added to your note. Review it, then save.', 'success');
             } else if (fileType.includes('image')) {
                 // Handle images
                 const reader = new FileReader();
                 reader.onload = (e) => {
                     const img = `<img src="${e.target.result}" style="max-width: 100%; height: auto; border-radius: 8px; margin: 10px 0;">`;
                     document.getElementById('noteContent').innerHTML += img;
-                    this.showToast('✅ Image imported!', 'success');
+                    this.showToast('Image added to your note. Save the note to keep it.', 'success');
                 };
                 reader.readAsDataURL(file);
             } else {
-                this.showToast('⚠️ This file type requires manual copy-paste for now', 'warning');
+                this.showToast('This file type cannot be imported. Copy the text and paste it into the note instead.', 'warning');
             }
 
             this.hideLoading();
         } catch (error) {
             this.hideLoading();
             console.error('Import error:', error);
-            this.showToast('❌ Failed to import file', 'error');
+            this.showToast('Could not import that file. It may be damaged or unsupported. Try a TXT or image file.', 'error');
         }
 
         event.target.value = '';
@@ -663,7 +676,7 @@ class QuizMasterApp {
         if (!file) return;
 
         if (file.type !== 'application/pdf') {
-            this.showToast('⚠️ Please select a PDF file only', 'warning');
+            this.showToast('That is not a PDF. Choose a file that ends in .pdf.', 'warning');
             event.target.value = '';
             return;
         }
@@ -701,13 +714,13 @@ class QuizMasterApp {
                 document.body.classList.add('modal-open');
                 
                 this.hideLoading();
-                this.showToast('✅ PDF saved to notes!', 'success');
+                this.showToast('PDF added to your notes. Open it from the notes list.', 'success');
             };
             reader.readAsDataURL(file);
         } catch (error) {
             this.hideLoading();
             console.error('PDF load error:', error);
-            this.showToast('❌ Failed to load PDF', 'error');
+            this.showToast('Could not read that PDF. It may be damaged or password protected. Try another file.', 'error');
         }
 
         event.target.value = '';
@@ -749,8 +762,8 @@ class QuizMasterApp {
                     <h2 style="margin: 0;">${this.escapeHtml(note.title)}</h2>
                     <button class="modal-close-btn" onclick="app.closeNotePreviewModal()">×</button>
                 </div>
-                <div style="flex: 1; overflow-y: auto; padding: 20px; background: white; border-radius: 0 0 12px 12px;">
-                    ${note.content}
+                <div style="flex: 1; overflow-y: auto; padding: 20px; background: #ffffff; color: #000000; border-radius: 0 0 12px 12px;">
+                    ${UI.sanitize(note.content)}
                 </div>
             </div>
         `;
@@ -784,7 +797,7 @@ class QuizMasterApp {
         if (!document.fullscreenElement) {
             modal.requestFullscreen().catch(err => {
                 console.error('Fullscreen error:', err);
-                this.showToast('Fullscreen not supported', 'warning');
+                this.showToast('Your browser does not allow full screen here. Use the browser menu instead.', 'warning');
             });
             icon.textContent = '⛶';
         } else {
@@ -851,21 +864,22 @@ class QuizMasterApp {
     }
 
     setupSwipeGestures() {
-        let touchStartX = 0;
-        let touchEndX = 0;
+        this.touchStartX = 0;
+        this.touchEndX = 0;
         
         document.addEventListener('touchstart', (e) => {
-            touchStartX = e.changedTouches[0].screenX;
+            this.touchStartX = e.changedTouches[0].screenX;
         }, { passive: true });
         
         document.addEventListener('touchend', (e) => {
-            touchEndX = e.changedTouches[0].screenX;
+            this.touchEndX = e.changedTouches[0].screenX;
             this.handleSwipe();
         }, { passive: true });
     }
 
     handleSwipe() {
-        const swipeThreshold = 50;
+        const swipeThreshold = 60;
+        if (this.examLocked && !this.quizResults) return;
         const diff = this.touchStartX - this.touchEndX;
         
         // Swipe left (next card in study mode)
@@ -905,11 +919,10 @@ class QuizMasterApp {
             const saved = localStorage.getItem('quizMasterData');
             if (saved) {
                 try {
-                    this.testBanks = JSON.parse(saved);
-                    console.log('Loaded test banks:', this.testBanks);
+                    this.testBanks = this.normalizeBanks(JSON.parse(saved));
                 } catch (error) {
                     console.error('Failed to load data:', error);
-                    this.showToast('Failed to load saved data', 'error');
+                    this.showToast('Could not read your saved data on this device. Reload the page. If it keeps failing, clear site data.', 'error');
                 }
             }
         }
@@ -923,102 +936,282 @@ class QuizMasterApp {
                 return true;
             } catch (error) {
                 if (error.name === 'QuotaExceededError') {
-                    this.showToast('Storage limit exceeded!', 'error');
+                    this.showToast('Your device storage is full. Delete old banks or notes, then try again.', 'error');
                 } else {
-                    this.showToast('Failed to save data', 'error');
+                    this.showToast('Could not save your changes on this device. Free some storage and try again.', 'error');
                 }
                 return false;
             }
         }
         
+        if (!this.dataLoaded) {
+            this.showToast(this.sessionExpired ? 'You are logged out, so changes are not saved. Log in again to keep them.' : 'Your data is still loading. Wait a moment, then try again.', 'warning');
+            return false;
+        }
         try {
             await dbManager.saveTestBanks(this.testBanks);
+            this.mirrorToDevice();
             return true;
         } catch (error) {
             console.error('Firebase save error:', error);
-            this.showToast('Failed to save to cloud', 'error');
+            this.reportError(error, 'save your changes');
             return false;
         }
     }
 
-    // ============================================
-    // THEME & BACKGROUND
-    // ============================================
 
-    toggleDarkMode() {
-        const button = document.querySelector('.theme-toggle');
-        const icon = document.getElementById('themeIcon');
-        const mobileIcon = document.getElementById('mobileThemeIcon');
-        const mobileIconGuest = document.getElementById('mobileThemeIconGuest');
-        
-        // Add rotation animation
-        if (button) button.classList.add('rotating');
-        
-        setTimeout(() => {
-            document.body.classList.toggle('dark-mode');
-            const isDark = document.body.classList.contains('dark-mode');
-            
-            // Change icon based on mode
-            const iconText = isDark ? '🌙' : '☀️';
-            if (icon) icon.textContent = iconText;
-            if (mobileIcon) mobileIcon.textContent = iconText;
-            if (mobileIconGuest) mobileIconGuest.textContent = iconText;
-            
-            localStorage.setItem('darkMode', isDark);
-            if (button) button.classList.remove('rotating');
-        }, 250);
-    }
 
-    loadDarkMode() {
-        const isDark = localStorage.getItem('darkMode') === 'true';
-        const icon = document.getElementById('themeIcon');
-        const mobileIcon = document.getElementById('mobileThemeIcon');
-        const mobileIconGuest = document.getElementById('mobileThemeIconGuest');
-        
-        if (isDark) {
-            document.body.classList.add('dark-mode');
-            if (icon) icon.textContent = '🌙';
-            if (mobileIcon) mobileIcon.textContent = '🌙';
-            if (mobileIconGuest) mobileIconGuest.textContent = '🌙';
-        } else {
-            if (icon) icon.textContent = '☀️';
-            if (mobileIcon) mobileIcon.textContent = '☀️';
-            if (mobileIconGuest) mobileIconGuest.textContent = '☀️';
-        }
-    }
+
+
 
     // ============================================
     // UI HELPERS
     // ============================================
 
     showLoading(message = 'Loading...') {
-        const loading = document.createElement('div');
-        loading.className = 'loading-overlay';
-        loading.id = 'loadingOverlay';
-        loading.innerHTML = `
-            <div class="loading-content">
-                <div class="loading-spinner"></div>
-                <div>${message}</div>
-            </div>
-        `;
-        document.body.appendChild(loading);
+        UI.showLoading(message);
     }
 
     hideLoading() {
-        const loading = document.getElementById('loadingOverlay');
-        if (loading) loading.remove();
+        UI.hideLoading();
     }
 
-    showToast(message, type = 'success') {
-        const toast = document.createElement('div');
-        toast.className = `toast ${type}`;
-        toast.textContent = message;
-        document.body.appendChild(toast);
-        
-        setTimeout(() => {
-            toast.style.animation = 'fadeOut 0.3s';
-            setTimeout(() => toast.remove(), 300);
-        }, 3000);
+    showToast(message, type = 'success', action = null) {
+        UI.toast(message, type, action);
+    }
+
+    // ---------- inline validation (field level, how to fix) ----------
+    flag(id, message) {
+        const input = document.getElementById(id);
+        if (!input) { this.showToast(message, 'warning'); return false; }
+        input.setAttribute('aria-invalid', 'true');
+        let err = document.getElementById(id + 'Err');
+        if (!err) {
+            err = document.createElement('small');
+            err.id = id + 'Err';
+            err.className = 'field-error';
+            err.setAttribute('role', 'alert');
+            (input.closest('.password-input-wrapper') || input).insertAdjacentElement('afterend', err);
+            input.setAttribute('aria-describedby', id + 'Err');
+        }
+        err.textContent = message;
+        try { input.focus({ preventScroll: true }); input.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* ignore */ }
+        return false;
+    }
+
+    unflag(id) {
+        const input = document.getElementById(id);
+        if (input) input.removeAttribute('aria-invalid');
+        const err = document.getElementById(id + 'Err');
+        if (err) err.textContent = '';
+    }
+
+    // ---------- state blocks ----------
+    emptyState({ icon, title, text, label, onclick }) {
+        return `<div class="state state-empty" role="status">
+            <div class="state-icon" aria-hidden="true">${icon}</div>
+            <h3>${UI.esc(title)}</h3>
+            <p>${UI.esc(text)}</p>
+            ${label ? `<button type="button" class="btn btn-primary" onclick="${onclick}">${UI.esc(label)}</button>` : ''}
+        </div>`;
+    }
+
+    errorState({ title, text, label, onclick }) {
+        return `<div class="state state-error" role="alert">
+            <div class="state-icon" aria-hidden="true">⚠️</div>
+            <h3>${UI.esc(title)}</h3>
+            <p>${UI.esc(text)}</p>
+            ${label ? `<button type="button" class="btn btn-primary" onclick="${onclick}">${UI.esc(label)}</button>` : ''}
+        </div>`;
+    }
+
+    skeletonCards(n = 3) {
+        const card = `<div class="test-bank-card skeleton-card" aria-hidden="true">
+            <div class="sk sk-title"></div>
+            <div class="sk sk-line"></div>
+            <div class="sk sk-line short"></div>
+            <div class="sk-row"><div class="sk sk-btn"></div><div class="sk sk-btn"></div><div class="sk sk-btn"></div></div>
+        </div>`;
+        return `<span class="sr-only" role="status">Loading</span>` + card.repeat(n);
+    }
+
+    skeletonStats() {
+        const stat = '<div class="sk sk-stat"></div>';
+        return `<span class="sr-only" role="status">Loading</span><div class="sk-stats" aria-hidden="true">${stat.repeat(3)}</div>${this.skeletonCards(2)}`;
+    }
+
+    showSkeletons() {
+        const banks = document.getElementById('testBankList');
+        const notes = document.getElementById('notesList');
+        const stats = document.getElementById('analyticsContent');
+        if (banks) banks.innerHTML = this.skeletonCards(3);
+        if (notes) notes.innerHTML = this.skeletonCards(2);
+        if (stats) stats.innerHTML = this.skeletonStats();
+    }
+
+    goTo(tab, focusId) {
+        this.switchTab(tab);
+        if (focusId) setTimeout(() => { const el = document.getElementById(focusId); if (el) el.focus(); }, 80);
+    }
+
+    // ---------- errors: what went wrong, whose fault, how to fix ----------
+    describeError(error, action) {
+        const code = (error && error.code) || '';
+        const msg = (error && error.message) || '';
+        if (!navigator.onLine || code === 'unavailable' || code === 'auth/network-request-failed' || /network|offline|failed to fetch/i.test(msg)) {
+            return { kind: 'network', text: `Could not ${action}. You are offline or the connection is weak. Check your internet and try again.` };
+        }
+        if (code === 'unauthenticated' || code === 'auth/user-token-expired' || code === 'auth/user-disabled') {
+            return { kind: 'session', text: `Could not ${action}. Your session ended.` };
+        }
+        if (code === 'permission-denied') {
+            return { kind: 'permission', text: `Could not ${action}. Your account is not allowed to do this right now.` };
+        }
+        if (code === 'resource-exhausted' || code === 'auth/too-many-requests') {
+            return { kind: 'busy', text: `Could not ${action}. Too many requests. Wait a minute, then try again.` };
+        }
+        if (error && error.userMessage) return { kind: 'known', text: msg };
+        return { kind: 'server', text: `Could not ${action}. Something went wrong on our side. Try again in a moment.` };
+    }
+
+    async reportError(error, action) {
+        console.error(`Failed to ${action}:`, error);
+        const d = this.describeError(error, action);
+        if (d.kind === 'session') { this.showSessionExpired(); return d; }
+        if (d.kind === 'permission') {
+            const retry = await UI.confirm({
+                title: 'Permission needed',
+                message: `${d.text} We need a valid login to keep your data private. Logging in again usually fixes this.`,
+                confirmText: 'Log in again',
+                cancelText: 'Go back',
+                icon: '🔒'
+            });
+            if (retry) { try { await authManager.signOut(); } catch (e) { /* ignore */ } window.location.replace('login.html'); }
+            return d;
+        }
+        this.showToast(d.text, 'error');
+        return d;
+    }
+
+    async needLogin(feature, reason) {
+        const ok = await UI.confirm({
+            title: 'Log in to continue',
+            message: `To ${feature}, you need an account. ${reason} Guest data stays on this device.`,
+            confirmText: 'Log in',
+            cancelText: 'Not now',
+            icon: '🔒'
+        });
+        if (ok) window.location.href = 'login.html';
+    }
+
+    requireOnline(feature) {
+        if (navigator.onLine) return true;
+        this.showToast(`${feature} needs internet. Reconnect and try again. Your saved test banks and notes still work offline.`, 'warning');
+        return false;
+    }
+
+    // ---------- offline banner ----------
+    updateOnlineState() {
+        const bar = document.getElementById('offlineBanner');
+        if (!bar) return;
+        const offline = !navigator.onLine;
+        bar.hidden = !offline;
+        document.body.classList.toggle('is-offline', offline);
+        if (offline) {
+            bar.querySelector('.offline-text').innerHTML = this.isLoggedIn
+                ? '<strong>You are offline.</strong> Showing your saved content. Studying, quizzes, and edits still work and will sync when you reconnect. Sharing, AI, and account changes need internet.'
+                : '<strong>You are offline.</strong> Everything saved on this device still works. Sharing, AI, and login need internet.';
+        }
+    }
+
+    setupConnectivity() {
+        this.updateOnlineState();
+        window.addEventListener('offline', () => this.updateOnlineState());
+        window.addEventListener('online', () => {
+            this.updateOnlineState();
+            this.showToast(this.isLoggedIn ? 'Back online. Your changes are syncing.' : 'Back online. All features are available.', 'success');
+        });
+    }
+
+    // Keep a copy on this device so the last known data can be shown when the cloud is unreachable
+    mirrorKey() { return this.currentUser ? 'qm_mirror_' + this.currentUser.uid : null; }
+    mirrorToDevice() {
+        const key = this.mirrorKey();
+        if (!key) return;
+        try { localStorage.setItem(key, JSON.stringify({ banks: this.testBanks, notes: this.notes, at: Date.now() })); } catch (e) { /* storage full: ignore */ }
+    }
+    readMirror() {
+        const key = this.mirrorKey();
+        if (!key) return null;
+        try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+    }
+
+    // ---------- session expired ----------
+    async showSessionExpired() {
+        if (this._sessionShown) return;
+        this._sessionShown = true;
+        this.sessionExpired = true;
+        this.autoSaveQuizProgress();
+        const login = await UI.confirm({
+            title: 'You were logged out',
+            message: 'Your session ended, so we signed you out to keep your account safe. This can happen after a password or email change, a long break, or logging out on another device.\n\nYour data is safe. Everything you saved is stored in your account and will update here when you log back in.',
+            confirmText: 'Log in again',
+            cancelText: 'Stay on this page',
+            icon: '🔐'
+        });
+        if (login) window.location.replace('login.html');
+        else this.showToast('You can read your saved content, but changes will not save until you log in.', 'info');
+    }
+
+    // Themed replacement for window.confirm()
+    ask(message, opts = {}) {
+        const danger = opts.danger !== undefined ? opts.danger : /delete|cannot be undone|clear|discard|overwrite|permanently/i.test(message);
+        return UI.confirm({
+            title: opts.title || 'Please confirm',
+            message: message,
+            confirmText: opts.confirmText || (danger ? 'Yes, continue' : 'Yes'),
+            cancelText: opts.cancelText || 'Cancel',
+            danger: danger
+        });
+    }
+
+    // Make sure every imported / loaded bank has the fields the app relies on
+    normalizeBank(bank, key) {
+        const b = (bank && typeof bank === 'object') ? bank : {};
+        b.title = String(b.title || key || 'Untitled');
+        b.questions = Array.isArray(b.questions) ? b.questions.filter(q => q && Array.isArray(q.options) && q.options.length === 4 && q.correct) : [];
+        b.attempts = Array.isArray(b.attempts) ? b.attempts : [];
+        return b;
+    }
+
+    normalizeBanks(banks) {
+        const out = {};
+        Object.keys(banks || {}).forEach(k => { out[k] = this.normalizeBank(banks[k], k); });
+        return out;
+    }
+
+    normalizeNote(note) {
+        const n = (note && typeof note === 'object') ? note : {};
+        n.title = String(n.title || 'Untitled');
+        n.content = typeof n.content === 'string' ? n.content : '';
+        if (!n.isPDF) n.content = UI.sanitize(n.content);
+        n.lastModified = n.lastModified || new Date().toISOString();
+        return n;
+    }
+
+    normalizeNotes(notes) {
+        const out = {};
+        Object.keys(notes || {}).forEach(k => { out[k] = this.normalizeNote(notes[k]); });
+        return out;
+    }
+
+    bindCardActions(card, key) {
+        card.querySelectorAll('[data-act]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this[btn.dataset.act](key);
+            });
+        });
     }
 
     // ============================================
@@ -1095,30 +1288,54 @@ class QuizMasterApp {
         }
     }
 
+    // Explains exactly which questions were skipped and how to fix them
+    diagnoseQuestions(text) {
+        const problems = [];
+        text.trim().split(/\n\s*\n+/).forEach((block) => {
+            const lines = block.trim().split('\n').map(l => l.trim()).filter(Boolean);
+            if (!lines.length) return;
+            const m = lines[0].match(/^(?:Q)?(\d+)[:.]\s*(.+)/i);
+            if (!m) { problems.push(`"${lines[0].slice(0, 28)}" needs a number first, like Q1:`); return; }
+            let count = 0, correct = 0;
+            lines.slice(1).forEach((line) => {
+                const o = line.match(/^(\**)([A-Da-d])\.?\s*(.+)$/i);
+                if (o) { count++; if (o[1]) correct++; }
+            });
+            if (count !== 4) problems.push(`Q${m[1]} has ${count} options. Use exactly 4 (A to D)`);
+            else if (!correct) problems.push(`Q${m[1]} has no correct answer. Put * before the right letter`);
+        });
+        return problems;
+    }
+
+    describeFormatProblem(text) {
+        const problems = this.diagnoseQuestions(text);
+        if (!problems.length) return 'No questions found. Start each one with Q1:, then add options A to D, with * before the correct answer.';
+        const shown = problems.slice(0, 3).join('. ');
+        return `${shown}${problems.length > 3 ? `. ${problems.length - 3} more to fix` : ''}.`;
+    }
+
     bulkAddQuestions() {
         const title = document.getElementById('bankTitle').value.trim();
         const text = document.getElementById('questionsInput').value.trim();
 
         if (!title) {
-            this.showToast('Please enter a Test Bank Title', 'warning');
-            document.getElementById('bankTitle').focus();
+            this.flag('bankTitle', 'Enter a title for your test bank. Example: CCNA.');
             return;
         }
 
         if (!text) {
-            this.showToast('Please paste your questions', 'warning');
-            document.getElementById('questionsInput').focus();
+            this.flag('questionsInput', 'Paste at least one question. Follow the format shown in the box.');
             return;
         }
 
         this.showLoading('Parsing questions...');
 
-        setTimeout(() => {
+        setTimeout(async () => {
             const questions = this.parseQuestions(text);
             
             if (questions.length === 0) {
                 this.hideLoading();
-                this.showToast('No valid questions found. Check your format!', 'error');
+                this.flag('questionsInput', this.describeFormatProblem(text));
                 return;
             }
 
@@ -1135,16 +1352,22 @@ class QuizMasterApp {
                 this.testBanks[title].questions.push(q);
             });
 
-            this.saveData();
+            const skipped = this.diagnoseQuestions(text);
+            const saved = await this.saveData();
             this.updateTestBankList();
             this.updateSelectOptions();
+            this.updateAnalytics();
             
             document.getElementById('questionsInput').value = '';
             document.getElementById('bankTitle').value = '';
             document.getElementById('questionsInputGroup').style.display = 'none';
             
             this.hideLoading();
-            this.showToast(`✅ ${questions.length} question(s) added! Total: ${this.testBanks[title].questions.length}`, 'success');
+            if (saved) {
+                const n = questions.length;
+                const skipNote = skipped.length ? ` ${skipped.length} could not be read: ${skipped[0]}.` : '';
+                this.showToast(`Saved ${n} ${n === 1 ? 'question' : 'questions'} to "${title}".${skipNote} Next, study it or take a quiz.`, skipped.length ? 'warning' : 'success', { label: 'Study now', onClick: () => this.goTo('study') });
+            }
         }, 100);
     }
 
@@ -1192,21 +1415,21 @@ class QuizMasterApp {
                     return `
                         <div style="display: flex; justify-content: space-between; align-items: center; margin: 6px 0; font-size: 0.85em;">
                             <span>${icon} Attempt ${attemptNumber} (${date}):</span>
-                            <span style="font-weight: bold; color: ${color};">${attempt.score}/${bank.questions.length} (${percentage}%)</span>
+                            <span style="font-weight: bold; color: ${color};">${attempt.score}/${attempt.total || bank.questions.length} (${percentage}%)</span>
                         </div>
                     `;
                 }).join('');
                 // Add # Attempts and Avg in a justified row with smaller font
                 attemptsHTML += `
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid #dee2e6; padding-top: 8px; font-size: 0.85em;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid var(--border); padding-top: 8px; font-size: 0.85em;">
                         <span>📊 ${bank.attempts.length} Attempts</span>
                         <span>⭐ Avg: ${avgScore}</span>
                     </div>
                 `;
             } else {
-                attemptsHTML = '<p style="margin: 6px 0; font-size: 0.85em; color: #6c757d; font-style: italic;">No attempts yet</p>';
+                attemptsHTML = '<p style="margin: 6px 0; font-size: 0.85em; color: var(--text-muted); font-style: italic;">No attempts yet</p>';
                 attemptsHTML += `
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid #dee2e6; padding-top: 8px; font-size: 0.85em;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin: 10px 0 6px 0; font-weight: bold; border-top: 1px solid var(--border); padding-top: 8px; font-size: 0.85em;">
                         <span>📊 ${bank.attempts.length} Attempts</span>
                         <span>⭐ Avg: ${avgScore}</span>
                     </div>
@@ -1224,25 +1447,25 @@ class QuizMasterApp {
                 const editedDate = new Date(bank.editedAt);
                 const editedFormattedDate = `${String(editedDate.getMonth() + 1).padStart(2, '0')}/${String(editedDate.getDate()).padStart(2, '0')}/${editedDate.getFullYear()}`;
                 const editedFormattedTime = `${String(editedDate.getHours()).padStart(2, '0')}:${String(editedDate.getMinutes()).padStart(2, '0')}:${String(editedDate.getSeconds()).padStart(2, '0')}`;
-                editedHTML = `<p style="margin: 3px 0; font-size: 0.8em; color: #6c757d; font-style: italic;">Edited: ${editedFormattedDate} | ${editedFormattedTime}</p>`;
+                editedHTML = `<p style="margin: 3px 0; font-size: 0.8em; color: var(--text-muted); font-style: italic;">Edited: ${editedFormattedDate} | ${editedFormattedTime}</p>`;
             }
             
             card.innerHTML = `
-                <h3 style="margin-bottom: 15px;">${bank.title}</h3>
+                <h3 style="margin-bottom: 15px;">${UI.esc(bank.title)}</h3>
                 
                 <!-- Default Content (shown initially) -->
                 <div class="bank-default-content">
                     <div style="display: flex; justify-content: space-between; align-items: start; gap: 15px;">
                         <div class="bank-info-section" style="flex: 1;">
-                            <p style="margin: 3px 0;">📝 ${bank.questions.length} questions</p>
-                            <p style="margin: 3px 0; font-size: 0.8em; color: #6c757d; font-style: italic;">Created: ${formattedDate} | ${formattedTime}</p>
+                            <p style="margin: 3px 0;">📝 ${bank.questions.length} ${bank.questions.length === 1 ? 'question' : 'questions'}</p>
+                            <p style="margin: 3px 0; font-size: 0.8em; color: var(--text-muted); font-style: italic;">Created: ${formattedDate} | ${formattedTime}</p>
                             ${editedHTML}
                         </div>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex-shrink: 0;">
-                            <button onclick="app.viewBank('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" title="View" style="background: #28a745; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">👁️</button>
-                            <button onclick="app.editBank('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" title="Edit" style="background: #17a2b8; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">✏️</button>
-                            <button onclick="app.shareSingleBank('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" title="Share" style="background: #667eea; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">🔗</button>
-                            <button onclick="app.deleteBank('${key.replace(/'/g, "\\'")}'); event.stopPropagation();" title="Delete" style="background: #dc3545; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">🗑️</button>
+                            <button data-act="viewBank" title="View" style="background: #28a745; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">👁️</button>
+                            <button data-act="editBank" title="Edit" style="background: #17a2b8; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">✏️</button>
+                            <button data-act="shareSingleBank" title="Share" style="background: #667eea; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">🔗</button>
+                            <button data-act="deleteBank" title="Delete" style="background: #dc3545; border: none; color: white; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.3s; font-size: 1.1em;">🗑️</button>
                         </div>
                     </div>
                 </div>
@@ -1252,6 +1475,8 @@ class QuizMasterApp {
                     ${attemptsHTML}
                 </div>
             `;
+
+            this.bindCardActions(card, key);
 
             // Toggle on click (works on both desktop and mobile)
             card.addEventListener('click', (e) => {
@@ -1278,18 +1503,18 @@ class QuizMasterApp {
         });
 
         if (Object.keys(this.testBanks).length === 0) {
-            list.innerHTML = '<p style="text-align: center; padding: 40px; grid-column: 1 / -1; color: #6c757d;">No test banks yet. Create your first one above!</p>';
+            list.innerHTML = this.emptyState({ icon: '📚', title: 'No test banks yet', text: 'A test bank holds the questions you study and quiz on. Create one to get started.', label: 'Create a test bank', onclick: "app.goTo('manage','bankTitle')" });
         }
     }
 
     async deleteBank(key) {
-        const confirmed = confirm(`Are you sure you want to delete "${key}"? This cannot be undone.`);
+        const confirmed = await this.ask(`Are you sure you want to delete "${key}"? This cannot be undone.`);
         if (confirmed) {
             delete this.testBanks[key];
             this.saveData();
             this.updateTestBankList();
             this.updateSelectOptions();
-            this.showToast('Test bank deleted', 'info');
+            this.showToast('Test bank deleted.', 'info');
         }
     }
 
@@ -1323,19 +1548,19 @@ class QuizMasterApp {
         
         questions.forEach((q, index) => {
             const questionDiv = document.createElement('div');
-            questionDiv.style.cssText = 'background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #28a745;';
+            questionDiv.style.cssText = 'background: var(--surface-2); padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #28a745;';
             questionDiv.className = 'view-question-item';
             questionDiv.setAttribute('data-question-index', index);
             const correctAnswers = Array.isArray(q.correct) ? q.correct : [q.correct];
             questionDiv.innerHTML = `
-                <strong>Q${index + 1}:</strong> ${q.question}
-                ${q.isMultipleChoice ? '<span style="color: #667eea; font-size: 0.9em; margin-left: 10px;">(Multiple Answers)</span>' : ''}
+                <strong>Q${index + 1}:</strong> ${UI.esc(q.question)}
+                ${q.isMultipleChoice ? '<span style="color: var(--accent); font-size: 0.9em; margin-left: 10px;">(Multiple Answers)</span>' : ''}
                 <div style="margin-top: 10px;">
                     ${q.options.map((opt, i) => {
                         const letter = String.fromCharCode(65 + i);
                         const isCorrect = correctAnswers.includes(letter);
                         return `<div style="padding: 5px; color: ${isCorrect ? '#28a745' : '#6c757d'}; font-weight: ${isCorrect ? 'bold' : 'normal'};">
-                            ${isCorrect ? '✓' : '•'} ${letter}. ${opt}
+                            ${isCorrect ? '✓' : '•'} ${letter}. ${UI.esc(opt)}
                         </div>`;
                     }).join('')}
                 </div>
@@ -1439,14 +1664,14 @@ class QuizMasterApp {
             const questionDiv = document.createElement('div');
             questionDiv.id = `question-${index}`;
             questionDiv.className = 'edit-question-item';
-            questionDiv.style.cssText = 'background: #f8f9fa; padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #667eea;';
+            questionDiv.style.cssText = 'background: var(--surface-2); padding: 15px; margin: 10px 0; border-radius: 8px; border-left: 4px solid #667eea;';
             questionDiv.innerHTML = `
                 <div style="margin-bottom: 10px; display: flex; align-items: start; gap: 8px;">
                     <strong style="font-size: 1em; flex-shrink: 0; padding-top: 8px;">Q${index + 1}:</strong>
-                    <textarea style="flex: 1; padding: 8px; resize: none; font-family: inherit; font-size: 1em;" id="q-text-${index}">${q.question}</textarea>
+                    <textarea style="flex: 1; padding: 8px; resize: none; font-family: inherit; font-size: 1em;" id="q-text-${index}">${UI.esc(q.question)}</textarea>
                 </div>
                 <div style="margin-top: 10px;">
-                    ${q.isMultipleChoice ? '<span style="color: #667eea; font-size: 0.85em; margin-bottom: 5px; display: block;">(Multiple Answers)</span>' : ''}
+                    ${q.isMultipleChoice ? '<span style="color: var(--accent); font-size: 0.85em; margin-bottom: 5px; display: block;">(Multiple Answers)</span>' : ''}
                     ${q.options.map((opt, i) => {
                         const letter = String.fromCharCode(65 + i);
                         const correctAnswers = Array.isArray(q.correct) ? q.correct : [q.correct];
@@ -1457,7 +1682,7 @@ class QuizMasterApp {
                             <div style="display: flex; align-items: center; margin: 5px 0;">
                                 <input type="${inputType}" name="${inputName}" value="${letter}" ${isCorrect ? 'checked' : ''} style="margin-right: 10px;" onchange="app.updateSaveButton()">
                                 <strong>${letter}.</strong>
-                                <input type="text" value="${opt}" id="q-opt-${index}-${i}" style="flex: 1; margin-left: 10px; padding: 5px;">
+                                <input type="text" value="${UI.esc(opt)}" id="q-opt-${index}-${i}" style="flex: 1; margin-left: 10px; padding: 5px;">
                             </div>
                         `;
                     }).join('')}
@@ -1639,22 +1864,22 @@ class QuizMasterApp {
         this.renderEditQuestions(filteredIndices);
     }
 
-    addQuestionsToBank() {
+    async addQuestionsToBank() {
         const text = document.getElementById('editQuestionsInput').value.trim();
         
         if (!text) {
-            this.showToast('Please paste questions to add', 'warning');
+            this.flag('editQuestionsInput', 'Paste at least one question. Use Q1:, options A to D, and * on the correct answer.');
             return;
         }
 
         this.showLoading('Adding questions...');
 
-        setTimeout(() => {
+        setTimeout(async () => {
             const questions = this.parseQuestions(text);
             
             if (questions.length === 0) {
                 this.hideLoading();
-                this.showToast('No valid questions found', 'error');
+                this.flag('editQuestionsInput', this.describeFormatProblem(text));
                 return;
             }
 
@@ -1678,7 +1903,7 @@ class QuizMasterApp {
 
             if (duplicates.length > 0) {
                 this.hideLoading();
-                const overwrite = confirm(`Found ${duplicates.length} duplicate question(s). Do you want to overwrite them?\n\nClick OK to overwrite, Cancel to discard duplicates.`);
+                const overwrite = await this.ask(`Found ${duplicates.length} duplicate question(s). Do you want to overwrite them?\n\nClick OK to overwrite, Cancel to discard duplicates.`);
                 
                 if (overwrite) {
                     // Remove old duplicates and add all questions
@@ -1695,7 +1920,7 @@ class QuizMasterApp {
                     this.saveData();
                     document.getElementById('editQuestionsInput').value = '';
                     this.renderEditQuestions();
-                    this.showToast(`✅ ${questions.length} question(s) added (${duplicates.length} overwritten)!`, 'success');
+                    this.showToast(`Added ${questions.length} questions. ${duplicates.length} duplicates were replaced.`, 'success');
                 } else {
                     // Add only new questions
                     newQuestions.forEach(q => existingQuestions.push(q));
@@ -1703,7 +1928,7 @@ class QuizMasterApp {
                     this.saveData();
                     document.getElementById('editQuestionsInput').value = '';
                     this.renderEditQuestions();
-                    this.showToast(`✅ ${newQuestions.length} question(s) added (${duplicates.length} discarded)!`, 'info');
+                    this.showToast(`Added ${newQuestions.length} new questions. ${duplicates.length} duplicates were skipped.`, 'info');
                 }
             } else {
                 questions.forEach(q => existingQuestions.push(q));
@@ -1712,20 +1937,20 @@ class QuizMasterApp {
                 document.getElementById('editQuestionsInput').value = '';
                 this.renderEditQuestions();
                 this.hideLoading();
-                this.showToast(`✅ ${questions.length} question(s) added!`, 'success');
+                this.showToast(`Added ${questions.length} questions to this test bank.`, 'success');
             }
         }, 100);
     }
 
     async deleteQuestion(index) {
-        const confirmed = confirm('Are you sure you want to delete this question?');
+        const confirmed = await this.ask('Are you sure you want to delete this question?');
         if (confirmed) {
             this.testBanks[this.currentEditingBank].questions.splice(index, 1);
             this.testBanks[this.currentEditingBank].editedAt = new Date().toISOString();
             this.saveData();
             this.renderEditQuestions();
             this.updateTestBankList();
-            this.showToast('Question deleted', 'info');
+            this.showToast('Question deleted.', 'info');
         }
     }
 
@@ -1733,7 +1958,7 @@ class QuizMasterApp {
         const newName = document.getElementById('editBankName').value.trim();
         
         if (!newName) {
-            this.showToast('Please enter a test bank name', 'warning');
+            this.flag('editBankName', 'Enter a name for this test bank.');
             return;
         }
         
@@ -1841,15 +2066,15 @@ class QuizMasterApp {
         this.updateSelectOptions();
         this.closeEditModal();
         
-        this.showToast('✅ Test bank updated successfully!', 'success');
+        this.showToast('Test bank updated. Your changes are saved.', 'success');
     }
 
-    closeEditModal() {
+    async closeEditModal() {
         // Check if there are unsaved changes
         const saveBtn = document.querySelector('#editModal .btn-success');
         if (saveBtn && !saveBtn.disabled) {
             // There are unsaved changes
-            const confirmClose = confirm('There are unsaved changes. Are you sure you want to cancel without saving?');
+            const confirmClose = await this.ask('There are unsaved changes. Are you sure you want to cancel without saving?');
             if (!confirmClose) {
                 return; // Don't close the modal
             }
@@ -1864,13 +2089,13 @@ class QuizMasterApp {
     // IMPORT/EXPORT
     // ============================================
 
-    exportAllData() {
+    async exportAllData() {
         if (Object.keys(this.testBanks).length === 0) {
-            this.showToast('No test banks to export', 'warning');
+            this.showToast('Nothing to export yet. Create a test bank first.', 'warning');
             return;
         }
 
-        if (!confirm('Export all test banks as JSON file?')) {
+        if (!await this.ask('Export all test banks as JSON file?')) {
             return;
         }
 
@@ -1883,7 +2108,7 @@ class QuizMasterApp {
         link.click();
         URL.revokeObjectURL(url);
 
-        this.showToast('✅ Test banks exported successfully!', 'success');
+        this.showToast('Test banks exported. Check your downloads folder.', 'success');
     }
 
     showExportAllModal() {
@@ -1903,7 +2128,7 @@ class QuizMasterApp {
 
     async exportAllAsPDF() {
         if (Object.keys(this.testBanks).length === 0) {
-            this.showToast('No test banks to export', 'warning');
+            this.showToast('Nothing to export yet. Create a test bank first.', 'warning');
             return;
         }
 
@@ -1958,7 +2183,7 @@ class QuizMasterApp {
                     doc.setFontSize(10);
                     doc.setTextColor(0, 0, 0);
                     doc.setFont(undefined, 'bold');
-                    const questionLines = doc.splitTextToSize(`Q${index + 1}: ${q.question}`, maxWidth);
+                    const questionLines = doc.splitTextToSize(`Q${index + 1}: ${UI.esc(q.question)}`, maxWidth);
                     doc.text(questionLines, margin, yPos);
                     yPos += questionLines.length * 5 + 3;
                     
@@ -1977,7 +2202,7 @@ class QuizMasterApp {
                             doc.setFont(undefined, 'normal');
                         }
                         
-                        const optionLines = doc.splitTextToSize(`${letter}. ${opt}`, maxWidth - 5);
+                        const optionLines = doc.splitTextToSize(`${letter}. ${UI.esc(opt)}`, maxWidth - 5);
                         doc.text(optionLines, margin + 5, yPos);
                         yPos += optionLines.length * 4.5 + 1;
                     });
@@ -2000,11 +2225,11 @@ class QuizMasterApp {
             doc.save(`QuizMaster-All-Banks-${new Date().toISOString().split('T')[0]}.pdf`);
             
             this.hideLoading();
-            this.showToast('✅ All test banks exported as PDF!', 'success');
+            this.showToast('PDF created. Check your downloads folder.', 'success');
         } catch (error) {
             this.hideLoading();
             console.error('PDF export error:', error);
-            this.showToast('❌ Failed to generate PDF. Make sure jsPDF is loaded.', 'error');
+            this.showToast('Could not create the PDF. The PDF tool did not load. Check your connection, reload, and try again.', 'error');
         }
     }
 
@@ -2019,39 +2244,40 @@ class QuizMasterApp {
         document.body.classList.remove('modal-open');
     }
 
-    importData(event) {
+    async importData(event) {
         const file = event.target.files[0];
         if (!file) return;
 
         this.showLoading('Importing data...');
 
         const reader = new FileReader();
-        reader.onload = (e) => {
+        reader.onload = async (e) => {
             try {
                 const importedData = JSON.parse(e.target.result);
+                if (!importedData || typeof importedData !== 'object' || Array.isArray(importedData)) throw new Error('bad file');
                 
                 let importCount = 0;
-                Object.keys(importedData).forEach(key => {
+                for (const key of Object.keys(importedData)) {
                     if (this.testBanks[key]) {
-                        if (confirm(`Test bank "${key}" already exists. Overwrite?`)) {
-                            this.testBanks[key] = importedData[key];
+                        if (await this.ask(`Test bank "${key}" already exists. Overwrite?`)) {
+                            this.testBanks[key] = this.normalizeBank(importedData[key], key);
                             importCount++;
                         }
                     } else {
-                        this.testBanks[key] = importedData[key];
+                        this.testBanks[key] = this.normalizeBank(importedData[key], key);
                         importCount++;
                     }
-                });
+                }
 
                 this.saveData();
                 this.updateTestBankList();
                 this.updateSelectOptions();
                 
                 this.hideLoading();
-                this.showToast(`✅ Imported ${importCount} test bank(s)!`, 'success');
+                this.showToast(`Imported ${importCount} test ${importCount === 1 ? 'bank' : 'banks'}. Find ${importCount === 1 ? 'it' : 'them'} in Your Test Banks.`, 'success');
             } catch (error) {
                 this.hideLoading();
-                this.showToast('❌ Invalid file format', 'error');
+                this.showToast('That file could not be read. Choose a JSON file exported from QuizMaster.', 'error');
                 console.error('Import error:', error);
             }
         };
@@ -2078,8 +2304,9 @@ class QuizMasterApp {
     }
 
     async shareSingleBank(key) {
+        if (!this.requireOnline('Sharing')) return;
         if (!this.isLoggedIn) {
-            this.showToast('Please log in to share test banks', 'warning');
+            this.needLogin('share test banks', 'Share links are stored online, so they need an account. Links expire after 1 hour.');
             return;
         }
         
@@ -2102,7 +2329,7 @@ class QuizMasterApp {
         } catch (error) {
             this.hideLoading();
             console.error('Share error:', error);
-            this.showToast('Failed to create share link', 'error');
+            this.reportError(error, 'create the share link');
         }
     }
 
@@ -2125,7 +2352,7 @@ class QuizMasterApp {
             link.click();
             URL.revokeObjectURL(url);
             
-            this.showToast('✅ Note exported!', 'success');
+            this.showToast('Note exported. Check your downloads folder.', 'success');
         } else if (this.testBanks[key]) {
             // Export test bank as JSON
             const singleBankData = {};
@@ -2140,7 +2367,7 @@ class QuizMasterApp {
             link.click();
             URL.revokeObjectURL(url);
             
-            this.showToast('✅ Test bank exported!', 'success');
+            this.showToast('Test bank exported. Check your downloads folder.', 'success');
         }
     }
 
@@ -2160,7 +2387,7 @@ class QuizMasterApp {
                 
                 const htmlContent = `
                     <div style="font-family: Arial, sans-serif; color: #000000; background: #ffffff;">
-                        <h2 style="color: #667eea; margin: 0 0 15px 0; font-size: 20pt; border-bottom: 1px solid #eee; padding-bottom: 5px;">${note.title}</h2>
+                        <h2 style="color: var(--accent); margin: 0 0 15px 0; font-size: 20pt; border-bottom: 1px solid #eee; padding-bottom: 5px;">${note.title}</h2>
                         <div style="font-size: 12pt; line-height: 1.5; color: #000000;">
                             ${note.content}
                         </div>
@@ -2196,7 +2423,7 @@ class QuizMasterApp {
                 await html2pdf().set(opt).from(tempDiv).save();
                 
                 this.hideLoading();
-                this.showToast('✅ Note PDF exported!', 'success');
+                this.showToast('PDF created. Check your downloads folder.', 'success');
                 
             } else if (this.testBanks[key]) {
                 // Export test bank as PDF using jsPDF
@@ -2242,7 +2469,7 @@ class QuizMasterApp {
                     doc.setFontSize(11);
                     doc.setTextColor(0, 0, 0);
                     doc.setFont(undefined, 'bold');
-                    const questionLines = doc.splitTextToSize(`Q${index + 1}: ${q.question}`, maxWidth);
+                    const questionLines = doc.splitTextToSize(`Q${index + 1}: ${UI.esc(q.question)}`, maxWidth);
                     doc.text(questionLines, margin, yPos);
                     yPos += questionLines.length * 6 + 4;
                     
@@ -2261,7 +2488,7 @@ class QuizMasterApp {
                             doc.setFont(undefined, 'normal');
                         }
                         
-                        const optionLines = doc.splitTextToSize(`${letter}. ${opt}`, maxWidth - 5);
+                        const optionLines = doc.splitTextToSize(`${letter}. ${UI.esc(opt)}`, maxWidth - 5);
                         doc.text(optionLines, margin + 5, yPos);
                         yPos += optionLines.length * 5 + 2;
                     });
@@ -2283,12 +2510,12 @@ class QuizMasterApp {
                 doc.save(`${key.replace(/[^a-z0-9]/gi, '_')}-${new Date().toISOString().split('T')[0]}.pdf`);
                 
                 this.hideLoading();
-                this.showToast('✅ PDF exported successfully!', 'success');
+                this.showToast('PDF created. Check your downloads folder.', 'success');
             }
         } catch (error) {
             this.hideLoading();
             console.error('PDF export error:', error);
-            this.showToast('❌ Failed to generate PDF.', 'error');
+            this.showToast('Could not create the PDF. Reload the page and try again.', 'error');
         }
     }
 
@@ -2304,22 +2531,23 @@ class QuizMasterApp {
 
         try {
             document.execCommand('copy');
-            this.showToast('✅ Share link copied!', 'success');
+            this.showToast('Link copied. Send it to a friend. It expires in 1 hour.', 'success');
         } catch (err) {
-            this.showToast('📋 Please manually copy the link', 'info');
+            this.showToast('Your browser blocked copying. Select the link and press Ctrl+C, or long press on a phone.', 'info');
         }
     }
 
     async importFromCode() {
+        if (!this.requireOnline('Importing by link')) return;
         const code = document.getElementById('importCodeInput').value.trim();
         
         if (!code) {
-            this.showToast('Please paste a share link first!', 'warning');
+            this.flag('importCodeInput', 'Paste a share link first. Ask the sender to copy it from their Share button.');
             return;
         }
         
         if (!this.isLoggedIn) {
-            this.showToast('Please log in to import test banks', 'warning');
+            this.needLogin('import test banks', 'Opening a share link needs an account because links are stored online.');
             return;
         }
 
@@ -2331,11 +2559,11 @@ class QuizMasterApp {
             const bankData = result.bankData[bankKey];
             
             if (this.testBanks[bankKey]) {
-                if (confirm(`Test bank "${bankKey}" already exists. Overwrite?`)) {
-                    this.testBanks[bankKey] = bankData;
+                if (await this.ask(`Test bank "${bankKey}" already exists. Overwrite?`)) {
+                    this.testBanks[bankKey] = this.normalizeBank(bankData, bankKey);
                 }
             } else {
-                this.testBanks[bankKey] = bankData;
+                this.testBanks[bankKey] = this.normalizeBank(bankData, bankKey);
             }
 
             await this.saveData();
@@ -2344,10 +2572,10 @@ class QuizMasterApp {
             this.closeImportModal();
             
             this.hideLoading();
-            this.showToast('✅ Successfully imported test bank!', 'success');
+            this.showToast('Test bank imported. Find it in Your Test Banks.', 'success');
         } catch (error) {
             this.hideLoading();
-            this.showToast(error.message, 'error');
+            this.showToast(error.code ? this.describeError(error, 'import from this link').text : error.message, 'error');
         }
     }
 
@@ -2364,15 +2592,16 @@ class QuizMasterApp {
     }
 
     async importNoteFromCode() {
+        if (!this.requireOnline('Importing by link')) return;
         const code = document.getElementById('importNoteCodeInput').value.trim();
         
         if (!code) {
-            this.showToast('Please paste a note share link first!', 'warning');
+            this.flag('importNoteCodeInput', 'Paste a note share link first. Ask the sender to copy it from their Share button.');
             return;
         }
         
         if (!this.isLoggedIn) {
-            this.showToast('Please log in to import notes', 'warning');
+            this.needLogin('import notes', 'Opening a share link needs an account because links are stored online.');
             return;
         }
 
@@ -2384,11 +2613,11 @@ class QuizMasterApp {
             const noteData = result.bankData[noteKey];
             
             if (this.notes[noteKey]) {
-                if (confirm(`Note "${noteData.title}" already exists. Overwrite?`)) {
-                    this.notes[noteKey] = noteData;
+                if (await this.ask(`Note "${noteData.title}" already exists. Overwrite?`)) {
+                    this.notes[noteKey] = this.normalizeNote(noteData);
                 }
             } else {
-                this.notes[noteKey] = noteData;
+                this.notes[noteKey] = this.normalizeNote(noteData);
             }
 
             await this.saveNotes();
@@ -2396,10 +2625,10 @@ class QuizMasterApp {
             this.closeImportNoteModal();
             
             this.hideLoading();
-            this.showToast('✅ Successfully imported note!', 'success');
+            this.showToast('Note imported. Find it in your notes list.', 'success');
         } catch (error) {
             this.hideLoading();
-            this.showToast(error.message, 'error');
+            this.showToast(error.code ? this.describeError(error, 'import from this link').text : error.message, 'error');
         }
     }
 
@@ -2407,7 +2636,20 @@ class QuizMasterApp {
     // QUIZ FUNCTIONALITY
     // ============================================
 
+    renderTabEmpties() {
+        const has = Object.values(this.testBanks).some(b => b.questions && b.questions.length > 0);
+        const make = (id, text) => {
+            const host = document.getElementById(id);
+            if (!host) return;
+            host.innerHTML = has ? '' : this.emptyState({ icon: '🗂️', title: 'No test banks to use yet', text, label: 'Create a test bank', onclick: "app.goTo('manage','bankTitle')" });
+        };
+        make('takeEmpty', 'Quizzes need a test bank with questions. Create one first.');
+        make('studyEmpty', 'Flashcards come from a test bank. Create one first.');
+        ['selectBank', 'studySelectBank'].forEach((id) => { const el = document.getElementById(id); if (el && el.closest('.input-group')) el.closest('.input-group').style.display = has ? '' : 'none'; });
+    }
+
     updateSelectOptions() {
+        this.renderTabEmpties();
         const select = document.getElementById('selectBank');
         if (!select) return;
         
@@ -2483,6 +2725,16 @@ class QuizMasterApp {
     startQuiz() {
         const selected = document.getElementById('selectBank').value;
         if (!selected) return;
+
+        if (document.getElementById('timerEnabled').checked) {
+            const mins = parseFloat(document.getElementById('timeLimit').value);
+            if (!(mins > 0)) {
+                this.showToast('Enter a time limit of at least 1 minute.', 'warning');
+                return;
+            }
+        }
+        this._ending = false;
+        this._answering = false;
 
         // Disable test bank selector during exam
         document.getElementById('selectBank').disabled = true;
@@ -2653,17 +2905,17 @@ class QuizMasterApp {
                     <h3 style="margin: 0;">Question ${this.quizState.currentIndex + 1} of ${this.currentQuestions.length}</h3>
                     ${timerHTML}
                 </div>
-                <p style="font-size: 1.2em; margin: 20px 0;">${q.question}</p>
+                <p style="font-size: 1.2em; margin: 20px 0;">${UI.esc(q.question)}</p>
                 <div class="quiz-options">
                     ${q.isMultipleChoice ? 
-                        `<p style="color: #667eea; font-weight: bold; margin-bottom: 10px;">⚠️ Multiple correct answers</p>` : ''}
+                        `<p style="color: var(--accent); font-weight: bold; margin-bottom: 10px;">⚠️ Multiple correct answers</p>` : ''}
                     ${q.options.map((opt, i) => {
                         const letter = String.fromCharCode(65 + i);
                         const inputType = q.isMultipleChoice ? 'checkbox' : 'radio';
                         return `
                             <div class="quiz-option" onclick="app.selectAnswer('${letter}', this, ${q.isMultipleChoice}, event)" data-answer="${letter}">
                                 <input type="${inputType}" name="answer" value="${letter}" id="opt${i}" style="display: none;">
-                                <label for="opt${i}">${letter}. ${opt}</label>
+                                <label for="opt${i}">${letter}. ${UI.esc(opt)}</label>
                             </div>
                         `;
                     }).join('')}
@@ -2675,8 +2927,8 @@ class QuizMasterApp {
         `;
     }
 
-    exitQuiz() {
-        if (confirm('Are you sure you want to exit the exam? Your progress will not be saved.')) {
+    async exitQuiz() {
+        if (await this.ask('Are you sure you want to exit the exam? Your progress will not be saved.')) {
             this.quizState.isActive = false;
             this.examLocked = false;
             this.removeTabHighlight(); // Remove red glow
@@ -2702,7 +2954,7 @@ class QuizMasterApp {
     }
 
     async saveQuizProgress() {
-        const confirmSave = confirm('Do you want to save this quiz and continue later?\n\nClick OK to save and exit, or Cancel to continue the quiz.');
+        const confirmSave = await this.ask('Do you want to save this quiz and continue later?\n\nClick OK to save and exit, or Cancel to continue the quiz.');
         
         if (!confirmSave) {
             return; // User chose to continue the quiz
@@ -2718,23 +2970,16 @@ class QuizMasterApp {
                 throw new Error('No test bank selected');
             }
             
-            console.log('Saving quiz for bank:', selectedBank);
-            console.log('Quiz state:', this.quizState);
-            console.log('Current questions length:', this.currentQuestions?.length);
-            
             const quizData = {
                 currentIndex: this.quizState.currentIndex,
                 answers: this.quizState.answers,
                 startTime: this.quizState.startTime,
                 immediateMode: this.quizState.immediateMode,
+                questions: this.currentQuestions,
                 totalQuestions: this.currentQuestions.length
             };
 
-            console.log('Quiz data to save:', quizData);
-
             if (this.isLoggedIn) {
-                console.log('Saving quiz for logged-in user');
-                console.log('User ID:', dbManager.userId);
                 
                 // Check if dbManager has userId set
                 if (!dbManager.userId) {
@@ -2743,16 +2988,13 @@ class QuizMasterApp {
                     const currentUser = auth.currentUser;
                     if (currentUser) {
                         dbManager.setUser(currentUser.uid);
-                        console.log('Set userId from auth:', currentUser.uid);
                     } else {
                         throw new Error('No authenticated user found');
                     }
                 }
                 
                 await dbManager.saveQuizProgress(selectedBank, quizData);
-                console.log('Quiz saved successfully to Firebase');
             } else {
-                console.log('Saving quiz for guest user');
                 // Save to localStorage for guests
                 const savedQuizzes = JSON.parse(localStorage.getItem('savedQuizzes') || '{}');
                 savedQuizzes[selectedBank] = {
@@ -2760,11 +3002,10 @@ class QuizMasterApp {
                     savedAt: new Date().toISOString()
                 };
                 localStorage.setItem('savedQuizzes', JSON.stringify(savedQuizzes));
-                console.log('Quiz saved to localStorage');
             }
 
             this.hideLoading();
-            this.showToast('✅ Attempt Saved Successfully!', 'success');
+            this.showToast('Quiz finished. Your score is saved in Analytics.', 'success');
             
             // Clean up and return to quiz tab
             this.quizState.isActive = false;
@@ -2792,27 +3033,22 @@ class QuizMasterApp {
             console.error('Save quiz error:', error);
             console.error('Error message:', error.message);
             console.error('Error stack:', error.stack);
-            this.showToast(`❌ Failed to save quiz progress: ${error.message}`, 'error');
+            this.reportError(error, 'save your quiz');
         }
     }
 
     async continueQuiz() {
         const selectedBank = document.getElementById('selectBank').value;
         if (!selectedBank) {
-            this.showToast('Please select a test bank', 'warning');
+            this.flag('selectBank', 'Choose a test bank first.');
             return;
         }
 
         try {
             this.showLoading('Loading saved quiz...');
             
-            console.log('Attempting to load saved quiz for bank:', selectedBank);
-            console.log('User logged in:', this.isLoggedIn);
-            console.log('dbManager userId:', dbManager.userId);
-            
             let savedQuiz = null;
             if (this.isLoggedIn) {
-                console.log('Loading from Firebase...');
                 
                 // Check if dbManager has userId set
                 if (!dbManager.userId) {
@@ -2820,25 +3056,21 @@ class QuizMasterApp {
                     const currentUser = auth.currentUser;
                     if (currentUser) {
                         dbManager.setUser(currentUser.uid);
-                        console.log('Set userId from auth:', currentUser.uid);
                     } else {
                         throw new Error('No authenticated user found');
                     }
                 }
                 
                 savedQuiz = await dbManager.loadQuizProgress(selectedBank);
-                console.log('Loaded savedQuiz from Firebase:', savedQuiz);
             } else {
-                console.log('Loading from localStorage...');
                 const savedQuizzes = JSON.parse(localStorage.getItem('savedQuizzes') || '{}');
                 savedQuiz = savedQuizzes[selectedBank];
-                console.log('Loaded savedQuiz from localStorage:', savedQuiz);
             }
 
             if (!savedQuiz) {
                 this.hideLoading();
                 console.error('No saved quiz found for bank:', selectedBank);
-                this.showToast('No saved quiz found', 'warning');
+                this.showToast('No saved quiz for this test bank. Start a new quiz instead.', 'warning');
                 return;
             }
 
@@ -2847,26 +3079,24 @@ class QuizMasterApp {
             if (!bank) {
                 this.hideLoading();
                 console.error('Test bank not found:', selectedBank);
-                this.showToast('Test bank not found', 'error');
+                this.showToast('Could not find that test bank. It may have been deleted. Pick another one.', 'error');
                 return;
             }
-            
-            console.log('Test bank loaded:', bank.title);
             this.currentBank = bank;  // FIX: Set to bank object, not string
-            this.currentQuestions = bank.questions;
+            this._ending = false;
+            this._answering = false;
+            this.currentQuestions = (Array.isArray(savedQuiz.questions) && savedQuiz.questions.length) ? savedQuiz.questions : bank.questions;
 
             // Restore quiz state
             this.quizState = {
                 currentIndex: savedQuiz.currentIndex,
-                answers: savedQuiz.answers,
+                answers: savedQuiz.answers || [],
                 startTime: savedQuiz.startTime,
                 timeLimit: null, // Saved quizzes don't have timers
                 timerInterval: null,
                 immediateMode: savedQuiz.immediateMode,
                 isActive: true
             };
-
-            console.log('Quiz state restored:', this.quizState);
 
             this.examLocked = true;
             
@@ -2883,14 +3113,13 @@ class QuizMasterApp {
             
             this.showQuestion();
             this.hideLoading();
-            this.showToast('✅ Quiz resumed!', 'success');
-            console.log('Quiz resumed successfully');
+            this.showToast('Quiz resumed. Continue where you left off.', 'success');
         } catch (error) {
             this.hideLoading();
             console.error('Continue quiz error:', error);
             console.error('Error message:', error.message);
             console.error('Error stack:', error.stack);
-            this.showToast(`❌ Failed to load saved quiz: ${error.message}`, 'error');
+            this.reportError(error, 'load your saved quiz');
         }
     }
 
@@ -2968,11 +3197,11 @@ class QuizMasterApp {
     async deleteSavedQuiz() {
         const selectedBank = document.getElementById('selectBank').value;
         if (!selectedBank) {
-            this.showToast('Please select a test bank', 'warning');
+            this.flag('selectBank', 'Choose a test bank first.');
             return;
         }
 
-        const confirmDelete = confirm('Are you sure you want to delete this saved quiz? This cannot be undone.');
+        const confirmDelete = await this.ask('Are you sure you want to delete this saved quiz? This cannot be undone.');
         if (!confirmDelete) {
             return;
         }
@@ -2990,14 +3219,14 @@ class QuizMasterApp {
             }
 
             this.hideLoading();
-            this.showToast('✅ Saved quiz deleted!', 'success');
+            this.showToast('Saved quiz deleted.', 'success');
 
             // Refresh the saved quizzes dropdown
             await this.loadSavedQuizzesDropdown();
         } catch (error) {
             this.hideLoading();
             console.error('Delete saved quiz error:', error);
-            this.showToast(`❌ Failed to delete saved quiz: ${error.message}`, 'error');
+            this.reportError(error, 'delete the saved quiz');
         }
     }
 
@@ -3052,12 +3281,13 @@ class QuizMasterApp {
     }
 
     submitAnswer() {
+        if (this._answering || !this.quizState.isActive) return;   // ignore double clicks while feedback is showing
         const q = this.currentQuestions[this.quizState.currentIndex];
         let answer = null;
         
         if (q.isMultipleChoice) {
             // Multiple choice - get checked checkboxes
-            const checkedBoxes = Array.from(document.querySelectorAll('input[type="checkbox"]:checked'));
+            const checkedBoxes = Array.from(document.querySelectorAll('#quizContainer input[type="checkbox"]:checked'));
             answer = checkedBoxes.map(cb => cb.value).sort();
             
             // Fallback: use temp storage if checkboxes aren't checked
@@ -3066,16 +3296,16 @@ class QuizMasterApp {
             }
             
             if (answer.length === 0 && this.quizState.immediateMode) {
-                this.showToast('Please select at least one answer', 'warning');
+                this.showToast('Choose at least one answer, then submit.', 'warning');
                 return;
             }
         } else {
             // Single choice - get checked radio button
-            let selected = document.querySelector('input[name="answer"]:checked');
+            let selected = document.querySelector('#quizContainer input[name="answer"]:checked');
             
             // Fallback: if no radio checked, look for selected class
             if (!selected) {
-                const selectedDiv = document.querySelector('.quiz-option.selected');
+                const selectedDiv = document.querySelector('#quizContainer .quiz-option.selected');
                 if (selectedDiv) {
                     const radioInput = selectedDiv.querySelector('input[type="radio"]');
                     if (radioInput) {
@@ -3086,7 +3316,7 @@ class QuizMasterApp {
             }
             
             if (!selected && this.quizState.immediateMode) {
-                this.showToast('Please select an answer', 'warning');
+                this.showToast('Choose an answer, then submit.', 'warning');
                 return;
             }
             answer = selected ? selected.value : null;
@@ -3114,6 +3344,7 @@ class QuizMasterApp {
         this.tempMultipleAnswers = [];
 
         if (this.quizState.immediateMode && answer) {
+            this._answering = true;
             this.showFeedback(isCorrect);
         } else {
             this.nextQuestion();
@@ -3143,6 +3374,8 @@ class QuizMasterApp {
     }
 
     nextQuestion() {
+        this._answering = false;
+        if (!this.quizState.isActive) return;   // quiz was exited / saved during the feedback delay
         this.quizState.currentIndex++;
         if (this.quizState.currentIndex < this.currentQuestions.length) {
             this.showQuestion();
@@ -3152,6 +3385,10 @@ class QuizMasterApp {
     }
 
     async endQuiz() {
+        if (this._ending || !this.quizState.isActive) return;   // timer + manual finish must not record two attempts
+        this._ending = true;
+        this.quizState.isActive = false;
+        if (this.quizState.timerInterval) clearInterval(this.quizState.timerInterval);
         // Show loading while processing results
         this.showLoading('Calculating your results...');
         
@@ -3159,7 +3396,6 @@ class QuizMasterApp {
         const selectedBank = document.getElementById('selectBank')?.value;
         if (selectedBank) {
             try {
-                console.log('Deleting saved quiz after completion...');
                 if (this.isLoggedIn) {
                     await dbManager.deleteQuizProgress(selectedBank);
                 } else {
@@ -3167,7 +3403,6 @@ class QuizMasterApp {
                     delete savedQuizzes[selectedBank];
                     localStorage.setItem('savedQuizzes', JSON.stringify(savedQuizzes));
                 }
-                console.log('Saved quiz deleted successfully');
             } catch (error) {
                 console.error('Error deleting saved quiz:', error);
                 // Don't show error to user, just log it
@@ -3194,7 +3429,7 @@ class QuizMasterApp {
 
         const score = this.quizState.answers.filter(a => a.isCorrect).length;
         const total = this.quizState.answers.length;
-        const percentage = ((score / total) * 100).toFixed(1);
+        const percentage = total > 0 ? ((score / total) * 100).toFixed(1) : '0.0';
         const duration = Date.now() - this.quizState.startTime;
 
         this.currentBank.attempts.push({
@@ -3238,7 +3473,7 @@ class QuizMasterApp {
                 <div class="feedback-icon">${icon}</div>
                 <h2>${message}</h2>
                 <h3 style="margin: 20px 0;">Score: ${score}/${total} (${percentage}%)</h3>
-                <p style="color: #6c757d;">Time: ${Math.floor(duration / 60000)} minutes ${Math.floor((duration % 60000) / 1000)} seconds</p>
+                <p style="color: var(--text-muted);">Time: ${Math.floor(duration / 60000)} minutes ${Math.floor((duration % 60000) / 1000)} seconds</p>
                 
                 <!-- Results Display Area -->
                 <div style="margin: 30px 0; text-align: left;" id="resultsContainer">
@@ -3293,34 +3528,34 @@ class QuizMasterApp {
         
         const resultsContainer = document.getElementById('resultsContainer');
         resultsContainer.innerHTML = `
-            <div style="background: #f8f9fa; padding: 20px; margin: 15px 0; border-radius: 8px; border-left: 5px solid ${a.isCorrect ? '#28a745' : '#dc3545'};">
-                <h4 style="color: #495057; margin-bottom: 15px;">Question ${currentIndex + 1}: ${question.question}</h4>
-                ${question.isMultipleChoice ? '<p style="color: #667eea; font-size: 0.9em; margin-bottom: 10px;">(Multiple Answers)</p>' : ''}
+            <div style="background: var(--surface-2); padding: 20px; margin: 15px 0; border-radius: 8px; border-left: 5px solid ${a.isCorrect ? '#28a745' : '#dc3545'};">
+                <h4 style="color: var(--text); margin-bottom: 15px;">Question ${currentIndex + 1}: ${UI.esc(question.question)}</h4>
+                ${question.isMultipleChoice ? '<p style="color: var(--accent); font-size: 0.9em; margin-bottom: 10px;">(Multiple Answers)</p>' : ''}
                 ${question.options.map((opt, optIndex) => {
                     const letter = String.fromCharCode(65 + optIndex);
                     const isCorrect = correctAnswers.includes(letter);
                     const isSelected = selectedAnswers.includes(letter);
-                    let bgColor = 'white';
-                    let textColor = '#495057';
+                    let bgColor = 'var(--surface)';
+                    let textColor = 'var(--text)';
                     let icon = '';
                     
                     if (isCorrect && isSelected) {
-                        bgColor = '#d4edda';
-                        textColor = '#155724';
+                        bgColor = 'rgba(40,167,69,0.22)';
+                        textColor = '#bff0cb';
                         icon = '✅';
                     } else if (isCorrect && !isSelected) {
-                        bgColor = '#d4edda';
-                        textColor = '#155724';
+                        bgColor = 'rgba(40,167,69,0.22)';
+                        textColor = '#bff0cb';
                         icon = '✓';
                     } else if (!isCorrect && isSelected) {
-                        bgColor = '#f8d7da';
-                        textColor = '#721c24';
+                        bgColor = 'rgba(220,53,69,0.22)';
+                        textColor = '#ffc9cf';
                         icon = '❌';
                     }
                     
                     return `
                         <div style="background: ${bgColor}; padding: 12px; margin: 8px 0; border-radius: 6px; color: ${textColor}; font-weight: ${isCorrect || isSelected ? 'bold' : 'normal'};">
-                            ${icon} ${letter}. ${opt}
+                            ${icon} ${letter}. ${UI.esc(opt)}
                         </div>
                     `;
                 }).join('')}
@@ -3494,7 +3729,7 @@ class QuizMasterApp {
         });
         
         if (bankData.length === 0) {
-            content.innerHTML = '<p style="text-align: center; padding: 40px; color: #6c757d;">No quiz attempts yet. Take a quiz to see analytics!</p>';
+            content.innerHTML = this.emptyState({ icon: '📊', title: 'No scores yet', text: 'Your scores appear here after you finish a quiz.', label: 'Take a quiz', onclick: "app.goTo('take')" });
             return;
         }
         
@@ -3514,10 +3749,10 @@ class QuizMasterApp {
             html += `
                 <div style="margin: 20px 0;">
                     <div style="display: flex; justify-content: space-between; margin-bottom: 5px;">
-                        <strong>${item.name}</strong>
+                        <strong>${UI.esc(item.name)}</strong>
                         <span>${item.score}% (${item.attempts} attempts)</span>
                     </div>
-                    <div style="background: #e9ecef; border-radius: 10px; height: 30px; overflow: hidden;">
+                    <div style="background: var(--surface-2); border-radius: 10px; height: 30px; overflow: hidden;">
                         <div style="background: ${color}; height: 100%; width: ${percentage}%; transition: width 0.3s; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold;">
                             ${percentage >= 10 ? item.score + '%' : ''}
                         </div>
@@ -3546,7 +3781,7 @@ class QuizMasterApp {
         allAttempts.sort((a, b) => a.date - b.date);
         
         if (allAttempts.length === 0) {
-            container.innerHTML = '<p style="text-align: center; padding: 40px;">No attempts yet!</p>';
+            container.innerHTML = this.emptyState({ icon: '📈', title: 'No scores yet', text: 'Your scores appear here after you finish a quiz.', label: 'Take a quiz', onclick: "app.goTo('take')" });
             return;
         }
         
@@ -3559,7 +3794,7 @@ class QuizMasterApp {
             const color = att.score >= 80 ? '#28a745' : att.score >= 60 ? '#ffc107' : '#dc3545';
             
             html += `
-                <div style="position: absolute; left: ${left}%; bottom: ${bottom}%; width: 12px; height: 12px; background: ${color}; border-radius: 50%; transform: translate(-50%, 50%);" title="${att.bank}: ${att.score}%"></div>
+                <div style="position: absolute; left: ${left}%; bottom: ${bottom}%; width: 12px; height: 12px; background: ${color}; border-radius: 50%; transform: translate(-50%, 50%);" title="${UI.esc(att.bank)}: ${att.score}%"></div>
             `;
             
             if (i > 0) {
@@ -3586,7 +3821,7 @@ class QuizMasterApp {
         });
         
         if (allAttempts.length === 0) {
-            container.innerHTML = '<p style="text-align: center; padding: 40px;">No attempts yet!</p>';
+            container.innerHTML = this.emptyState({ icon: '📈', title: 'No scores yet', text: 'Your scores appear here after you finish a quiz.', label: 'Take a quiz', onclick: "app.goTo('take')" });
             return;
         }
         
@@ -3657,6 +3892,17 @@ class QuizMasterApp {
 
     updateAnalytics() {
         const content = document.getElementById('analyticsContent');
+        if (!Object.values(this.testBanks).some(b => b.attempts.length > 0)) {
+            const hasBanks = Object.keys(this.testBanks).length > 0;
+            content.innerHTML = this.emptyState({
+                icon: '📊',
+                title: 'No scores yet',
+                text: hasBanks ? 'Your scores appear here after you finish a quiz.' : 'Create a test bank first. Then your quiz scores appear here.',
+                label: hasBanks ? 'Take a quiz' : 'Create a test bank',
+                onclick: hasBanks ? "app.goTo('take')" : "app.goTo('manage','bankTitle')"
+            });
+            return;
+        }
         let html = '<div class="stats-grid">';
 
         let totalAttempts = 0;
@@ -3708,14 +3954,14 @@ class QuizMasterApp {
                 
                 html += `
                     <div class="test-bank-card" style="cursor: default;">
-                        <h3 style="margin-bottom: 12px;">${bank.title}</h3>
+                        <h3 style="margin-bottom: 12px;">${UI.esc(bank.title)}</h3>
                         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.95em;">
                             <p style="margin: 3px 0;">📊 ${bank.attempts.length} attempts</p>
                             <p style="margin: 3px 0; color: ${scoreColor}; font-weight: bold;">⭐ Avg: ${avgScore.toFixed(1)}%</p>
                             <p style="margin: 3px 0; color: #28a745;">🏆 Best: ${bestScore}%</p>
                             <p style="margin: 3px 0; color: #dc3545;">📉 Worst: ${worstScore}%</p>
                         </div>
-                        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(0,0,0,0.1); font-size: 0.85em; color: #6c757d;">
+                        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 0.85em; color: var(--text-muted);">
                             <strong>Last:</strong> ${new Date(lastAttempt.date).toLocaleDateString()} - ${lastAttempt.percentage}%
                         </div>
                     </div>
@@ -3726,7 +3972,7 @@ class QuizMasterApp {
         html += '</div>';
 
         if (totalAttempts === 0) {
-            html += '<p style="text-align: center; padding: 40px; color: #6c757d;">No quiz attempts yet. Take a quiz to see your performance!</p>';
+            html += '<p style="text-align: center; padding: 40px; color: var(--text-muted);">No quiz attempts yet. Take a quiz to see your performance!</p>';
         }
 
         content.innerHTML = html;
@@ -3739,20 +3985,7 @@ class QuizMasterApp {
     switchTab(tab) {
         // Check if exam is locked
         if (this.examLocked && tab !== 'take') {
-            // Show prominent warning
-            const warningDiv = document.createElement('div');
-            warningDiv.className = 'feedback-overlay';
-            warningDiv.innerHTML = `
-                <div class="feedback-content" style="background: white; max-width: 400px;">
-                    <div style="font-size: 4em; margin-bottom: 20px;">⚠️</div>
-                    <h2 style="color: #dc3545; margin-bottom: 15px;">Exam Ongoing!</h2>
-                    <p style="color: #495057; margin-bottom: 25px;">Please stay focused on your exam. You cannot switch tabs until you complete or exit the exam.</p>
-                    <button class="btn btn-primary" onclick="this.closest('.feedback-overlay').remove()">
-                        OK, Continue Exam
-                    </button>
-                </div>
-            `;
-            document.body.appendChild(warningDiv);
+            this.showExamWarning();
             return;
         }
 
@@ -3823,11 +4056,11 @@ class QuizMasterApp {
             const correctAnswers = Array.isArray(card.correct) ? card.correct : [card.correct];
             correctAnswer = correctAnswers.map(letter => {
                 const index = letter.charCodeAt(0) - 65;
-                return `${letter}. ${card.options[index]}`;
+                return `${letter}. ${UI.esc(card.options[index])}`;
             }).join('<br><br>');
         } else {
             const correctIndex = card.correct.charCodeAt(0) - 65;
-            correctAnswer = card.options[correctIndex];
+            correctAnswer = UI.esc(card.options[correctIndex]);
         }
         
         container.innerHTML = `
@@ -3835,7 +4068,7 @@ class QuizMasterApp {
                 <div class="flashcard-face flashcard-front">
                     <div>
                         <div style="font-size: 0.8em; opacity: 0.8; margin-bottom: 20px;">QUESTION</div>
-                        <div>${card.question}</div>
+                        <div>${UI.esc(card.question)}</div>
                     </div>
                 </div>
                 <div class="flashcard-face flashcard-back">
@@ -3879,7 +4112,7 @@ class QuizMasterApp {
         this.currentStudyIndex = 0;
         this.isFlipped = false;
         this.renderFlashcard();
-        this.showToast('Cards shuffled!', 'info');
+        this.showToast('Cards shuffled.', 'info');
     }
 
     exitStudyMode() {
@@ -3903,8 +4136,8 @@ class QuizMasterApp {
         nextBtn.style.opacity = nextBtn.disabled ? '0.5' : '1';
     }
 
-    clearExamStats() {
-        if (!confirm('Are you sure you want to delete ALL Exam statistics? This cannot be undone!')) {
+    async clearExamStats() {
+        if (!await this.ask('Are you sure you want to delete ALL Exam statistics? This cannot be undone!')) {
             return;
         }
 
@@ -3916,12 +4149,12 @@ class QuizMasterApp {
 
         this.saveData();
         this.updateAnalytics();
-        this.showToast('✅ Exam statistics cleared!', 'success');
+        this.showToast('Statistics cleared. Finish a quiz to start new records.', 'success');
     }
 
     highlightActiveTab() {
         // Add visual indicator that exam is locked
-        const takeTab = document.querySelector('.nav-tab:nth-child(2)'); // Exam Mode tab
+        const takeTab = document.querySelector('.nav-tab:nth-child(3)'); // Exam Mode tab
         if (takeTab) {
             takeTab.style.animation = 'pulse 2s infinite';
             takeTab.style.boxShadow = '0 0 20px rgba(220, 53, 69, 0.6)';
@@ -3930,7 +4163,7 @@ class QuizMasterApp {
 
     removeTabHighlight() {
         // Remove visual indicator
-        const takeTab = document.querySelector('.nav-tab:nth-child(2)'); // Exam Mode tab
+        const takeTab = document.querySelector('.nav-tab:nth-child(3)'); // Exam Mode tab
         if (takeTab) {
             takeTab.style.animation = '';
             takeTab.style.boxShadow = '';
@@ -3938,20 +4171,12 @@ class QuizMasterApp {
     }
 
     showExamWarning() {
-        // Show exam ongoing warning dialog
-        const warningDiv = document.createElement('div');
-        warningDiv.className = 'feedback-overlay';
-        warningDiv.innerHTML = `
-            <div class="feedback-content" style="background: white; max-width: 400px;">
-                <div style="font-size: 4em; margin-bottom: 20px;">⚠️</div>
-                <h2 style="color: #dc3545; margin-bottom: 15px;">Exam Ongoing!</h2>
-                <p style="color: #495057; margin-bottom: 25px;">Please stay focused on your exam. You cannot access other features until you complete or exit the exam.</p>
-                <button class="btn btn-primary" onclick="this.closest('.feedback-overlay').remove()">
-                    OK, Continue Exam
-                </button>
-            </div>
-        `;
-        document.body.appendChild(warningDiv);
+        UI.alert({
+            title: 'Exam ongoing',
+            message: 'Please stay focused on your exam. You cannot access other features until you complete, save, or exit the exam.',
+            icon: '⚠️',
+            okText: 'OK, continue exam'
+        });
     }
 
     // ============================================
@@ -3988,7 +4213,12 @@ class QuizMasterApp {
         const select = document.getElementById('geminiCount');
         
         if (select.value === 'custom') {
-            const customCount = prompt('Enter number of questions (1-50):', '10');
+            const customCount = await UI.prompt({
+                title: 'Number of questions',
+                label: 'How many questions (1-50)?',
+                value: '10', type: 'number', inputMode: 'numeric', min: 1, max: 50, icon: '🔢',
+                validate: (v) => (/^\d+$/.test(v.trim()) && +v >= 1 && +v <= 50) ? null : 'Enter a whole number from 1 to 50.'
+            });
             
             if (customCount === null) {
                 // User cancelled, reset to 10
@@ -3998,8 +4228,8 @@ class QuizMasterApp {
             
             const count = parseInt(customCount);
             
-            if (isNaN(count) || count < 1 || count > 200) {
-                this.showToast('⚠️ Please enter a number between 1 and 200', 'warning');
+            if (isNaN(count) || count < 1 || count > 50) {
+                this.showToast('Enter a whole number from 1 to 50.', 'warning');
                 select.value = '10';
                 return;
             }
@@ -4027,6 +4257,18 @@ class QuizMasterApp {
         const file = fileInput.files[0];
         
         if (!file) return;
+
+        const allowed = ['application/pdf', 'text/plain', 'image/jpeg', 'image/png'];
+        if (!allowed.includes(file.type)) {
+            this.showToast('Unsupported file type. Choose a PDF, TXT, JPG, or PNG file.', 'error');
+            fileInput.value = '';
+            return;
+        }
+        if (file.size > 4 * 1024 * 1024) {
+            this.showToast('File is too large (4 MB max). Choose a smaller file.', 'error');
+            fileInput.value = '';
+            return;
+        }
         
         this.showLoading('Processing file...');
         
@@ -4067,12 +4309,12 @@ class QuizMasterApp {
             document.getElementById('geminiLength').style.cursor = 'not-allowed';
             document.getElementById('geminiDifficulty').style.cursor = 'not-allowed';
             this.hideLoading();
-            this.showToast('✅ File uploaded successfully!', 'success');
+            this.showToast('File ready. Choose your options, then generate.', 'success');
             
         } catch (error) {
             this.hideLoading();
             console.error('File upload error:', error);
-            this.showToast('❌ Failed to process file', 'error');
+            this.showToast('Could not read that file. It may be damaged. Try another file.', 'error');
             this.clearUploadedFile();
         }
     }
@@ -4093,7 +4335,7 @@ class QuizMasterApp {
         document.getElementById('geminiLength').style.cursor = 'pointer';
         document.getElementById('geminiDifficulty').style.cursor = 'pointer';
         
-        this.showToast('File removed', 'info');
+        this.showToast('File removed.', 'info');
     }
 
     closeGeminiModal() {
@@ -4102,152 +4344,51 @@ class QuizMasterApp {
     }
 
     async generateWithGemini() {
+        if (!this.requireOnline('AI generation')) return;
         const topic = document.getElementById('geminiTopic').value.trim();
         const count = document.getElementById('geminiCount').value;
         const difficulty = document.getElementById('geminiDifficulty').value;
         const length = document.getElementById('geminiLength').value;
 
         if (!topic && !this.uploadedFileData) {
-            this.showToast('Please enter a topic or upload a file', 'warning');
+            this.flag('geminiTopic', 'Enter a topic or upload a file. Example: Network basics.');
             return;
         }
 
-        this.showLoading('AI is generating questions...');
+        this.setGeminiBusy(true);
 
         try {
-            let complexityNote = '';
-            if (difficulty === 'easy') {
-                complexityNote = 'Make questions straightforward and basic.';
-            } else if (difficulty === 'medium') {
-                complexityNote = 'Make questions moderately challenging with some depth.';
-            } else {
-                complexityNote = 'Make questions complex and require deeper understanding.';
-            }
-            
-            let lengthNote = '';
-            if (length === 'short') {
-                lengthNote = 'Keep questions and answers SHORT and CONCISE (1 sentence for questions, brief answers).';
-            } else if (length === 'medium') {
-                lengthNote = 'Use MODERATE length for questions and answers (1-2 sentences for questions).';
-            } else {
-                lengthNote = 'Make questions and answers DETAILED and COMPREHENSIVE (2-3 sentences for questions, thorough answer options).';
-            }
-
-            let prompt = '';
-            let requestBody = {};
-
+            const requestBody = {
+                topic: topic,
+                count: parseInt(count, 10),
+                difficulty: difficulty,
+                length: length
+            };
             if (this.uploadedFileData) {
-                // File-based generation
-                prompt = `CRITICAL INSTRUCTION: You MUST use ONLY the content from the uploaded file. DO NOT generate questions from your own knowledge.
-    ANALYZE THE FILE AND:
-
-1. IF FILE CONTAINS QUESTIONS WITHOUT MULTIPLE CHOICE:
-- Keep the EXACT question text from the file
-- Create 4 options (A, B, C, D) based on the answer provided in the file
-- Mark the correct answer with * (asterisk)
-- Generate options that are plausible but only one is correct
-
-2. IF FILE CONTAINS STUDY MATERIALS/NOTES/LECTURES:
-- Extract key concepts, facts, and information from the file ONLY
-- Generate ${count} questions strictly based on the file content
-- DO NOT add information not present in the file
-- Each question must have 4 options
-
-3. IF FILE HAS COMPLETE MULTIPLE CHOICE QUESTIONS:
-- Format them according to the rules below
-- Keep all original questions and answers
-
-STRICT FORMATTING RULES:
-
-1: [Question text from file or based on file content]
-A. [First option]
-B. [Second option]
-C. [Third option]
-*D. [Correct answer with asterisk]
-
-2: [Next question]
-*A. [Correct answer with asterisk]
-B. [Second option]
-C. [Third option]
-D. [Fourth option]
-
-MANDATORY REQUIREMENTS:
-1. Use ONLY information from the uploaded file
-2. Generate exactly ${count} questions (or all questions if file has fewer)
-3. Number as 1:, 2:, 3:, etc.
-4. Use A., B., C., D. with periods
-5. Mark ONE correct answer with * before the letter
-6. EXACTLY 4 options per question
-7. One blank line between questions
-8. DO NOT invent information not in the file
-
-LENGTH REQUIREMENT: ${lengthNote}`;
-
-                requestBody = {
-                    topic: topic || 'File Content',
-                    count: count,
-                    difficulty: difficulty,
-                    length: length,
-                    fileData: this.uploadedFileData,
-                    prompt: prompt
-                };
-            } else {
-                // Text-based generation
-                prompt = `Generate EXACTLY ${count} multiple choice questions about "${topic}" at ${difficulty} difficulty level. ${complexityNote} ${lengthNote}
-
-    CRITICAL FORMATTING RULES:
-
-    1: [Write the complete question here]
-    A. [First option]
-    B. [Second option]
-    C. [Third option]
-    *D. [Correct answer with asterisk]
-
-    2: [Write the complete question here]
-    *A. [Correct answer with asterisk]
-    B. [Second option]
-    C. [Third option]
-    D. [Fourth option]
-
-    REQUIREMENTS:
-    1. Generate ALL ${count} questions - DO NOT STOP EARLY
-    2. Number questions as 1:, 2:, 3:, etc.
-    3. Use A., B., C., D. for options (with periods)
-    4. Mark ONLY ONE correct answer with * before letter
-    5. Each question MUST have EXACTLY 4 options
-    6. Leave ONE blank line between questions
-    7. COMPLETE ALL ${count} QUESTIONS`;
-
-                requestBody = {
-                    topic: topic,
-                    count: count,
-                    difficulty: difficulty,
-                    length: length,
-                    prompt: prompt
-                };
+                requestBody.fileData = { mimeType: this.uploadedFileData.mimeType, data: this.uploadedFileData.data };
             }
 
-            console.log('Calling Netlify Function...');
+            const headers = { 'Content-Type': 'application/json' };
+            if (this.isLoggedIn && auth.currentUser) {
+                try { headers.Authorization = 'Bearer ' + await auth.currentUser.getIdToken(); } catch (e) { /* guest-style request */ }
+            }
+
             
             // Call Netlify Function instead of direct API
             const response = await fetch('/.netlify/functions/generate-questions', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                headers: headers,
                 body: JSON.stringify(requestBody)
             });
 
-            console.log('Response status:', response.status);
-
             if (!response.ok) {
-                const errorData = await response.json();
-                console.error('Function Error Response:', errorData);
-                throw new Error(errorData.error || `Function Error: ${response.status}`);
+                const errorData = await response.json().catch(() => ({}));
+                const err = new Error(errorData.error || 'AI request failed');
+                err.status = response.status;
+                throw err;
             }
 
             const data = await response.json();
-            console.log('Function Success!');
 
             if (data.questions) {
                 let generatedText = data.questions;
@@ -4259,10 +4400,9 @@ LENGTH REQUIREMENT: ${lengthNote}`;
 
                 // Check completion
                 const questionCount = (generatedText.match(/^\d+:/gm) || []).length;
-                console.log(`Generated ${questionCount} out of ${count} questions`);
 
                 if (questionCount < parseInt(count)) {
-                    this.showToast(`⚠️ Generated ${questionCount}/${count} questions. Try regenerating.`, 'warning');
+                    this.showToast(`Generated ${questionCount} of ${count} questions. Review them, or generate again for the rest.`, 'warning');
                 }
 
                 document.getElementById('geminiOutput').value = generatedText;
@@ -4272,27 +4412,42 @@ LENGTH REQUIREMENT: ${lengthNote}`;
                 document.getElementById('geminiInitialButtons').style.display = 'none';
                 document.getElementById('geminiResultButtons').style.display = 'block';
 
-                this.hideLoading();
-                this.showToast('✨ Questions generated successfully!', 'success');
+                this.setGeminiBusy(false);
+                this.showToast('Questions ready. Review them, then add them to a test bank.', 'success');
             } else {
                 console.error('Unexpected response structure:', data);
                 throw new Error('No questions in response');
             }
         } catch (error) {
-            this.hideLoading();
             console.error('Generation Error:', error);
-
-            let errorMessage = error.message;
-            if (errorMessage.includes('API_KEY_INVALID')) {
-                errorMessage = 'Invalid API Key. Please check your key.';
-            } else if (errorMessage.includes('PERMISSION_DENIED')) {
-                errorMessage = 'API Key has no permission. Enable Gemini API.';
-            } else if (errorMessage.includes('RESOURCE_EXHAUSTED')) {
-                errorMessage = 'Rate limit exceeded. Please wait.';
-            }
-
-            this.showToast(`❌ ${errorMessage}`, 'error');
+            this.setGeminiBusy(false);
+            let text;
+            if (!navigator.onLine || error instanceof TypeError) text = 'Could not reach the AI. You are offline or the connection is weak. Check your internet, then try again.';
+            else if (error.status === 401) text = 'AI generation is for logged-in users. Log in, then try again.';
+            else if (error.status === 413) text = 'Your file is too large. Choose one under 4 MB, then try again.';
+            else if (error.status === 429) text = 'The AI is busy right now. Wait a minute, then try again.';
+            else if (error.status === 400) text = error.message;
+            else if (error.status === 403) text = 'This site is not allowed to use AI right now. The site owner needs to check the settings.';
+            else text = 'The AI had a problem on our side. Try again in a moment.';
+            this.showGeminiError(text);
         }
+    }
+
+    setGeminiBusy(busy) {
+        const sk = document.getElementById('geminiSkeleton');
+        const err = document.getElementById('geminiError');
+        const btn = document.querySelector('#geminiInitialButtons button');
+        if (sk) sk.style.display = busy ? 'block' : 'none';
+        if (err) { err.style.display = 'none'; err.innerHTML = ''; }
+        if (btn) { btn.disabled = busy; btn.textContent = busy ? 'Generating…' : '🤖 Generate Questions'; }
+        if (busy && sk) sk.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    showGeminiError(text) {
+        const err = document.getElementById('geminiError');
+        if (!err) { this.showToast(text, 'error'); return; }
+        err.innerHTML = this.errorState({ title: 'Could not generate questions', text, label: 'Try again', onclick: 'app.generateWithGemini()' });
+        err.style.display = 'block';
     }
 
     useGeminiQuestions() {
@@ -4306,10 +4461,10 @@ LENGTH REQUIREMENT: ${lengthNote}`;
         // Scroll to questions input
         document.getElementById('questionsInput').scrollIntoView({ behavior: 'smooth', block: 'center' });
         
-        this.showToast('✅ Questions added to input box!', 'success');
+        this.showToast('Questions added. Enter a title, then save the test bank.', 'success');
     }
 
-    clearQuestionsInput() {
+    async clearQuestionsInput() {
         const questionsInput = document.getElementById('questionsInput').value.trim();
         
         if (!questionsInput) {
@@ -4318,14 +4473,14 @@ LENGTH REQUIREMENT: ${lengthNote}`;
             return;
         }
         
-        if (confirm('Clear all questions in the input box?')) {
+        if (await this.ask('Clear all questions in the input box?')) {
             document.getElementById('questionsInput').value = '';
             document.getElementById('questionsInputGroup').style.display = 'none';
-            this.showToast('Questions cleared', 'info');
+            this.showToast('Questions cleared.', 'info');
         }
     }
 
-    clearEditQuestionsInput() {
+    async clearEditQuestionsInput() {
         const editQuestionsInput = document.getElementById('editQuestionsInput').value.trim();
         
         if (!editQuestionsInput) {
@@ -4333,15 +4488,15 @@ LENGTH REQUIREMENT: ${lengthNote}`;
             return;
         }
         
-        if (confirm('Clear questions in this input box?')) {
+        if (await this.ask('Clear questions in this input box?')) {
             document.getElementById('editQuestionsInput').value = '';
             this.handleEditQuestionsInputChange(); // Update save button state
-            this.showToast('Questions cleared', 'info');
+            this.showToast('Questions cleared.', 'info');
         }
     }
 
-    clearGeminiQuestions() {
-        if (confirm('Are you sure you want to clear the generated questions?')) {
+    async clearGeminiQuestions() {
+        if (await this.ask('Are you sure you want to clear the generated questions?')) {
             document.getElementById('geminiOutput').value = '';
             document.getElementById('geminiResult').style.display = 'none';
             
@@ -4349,12 +4504,12 @@ LENGTH REQUIREMENT: ${lengthNote}`;
             document.getElementById('geminiInitialButtons').style.display = 'block';
             document.getElementById('geminiResultButtons').style.display = 'none';
             
-            this.showToast('Questions cleared', 'info');
+            this.showToast('Questions cleared.', 'info');
         }
     }
 
     async regenerateQuestions() {
-        if (confirm('Regenerate questions with the same settings?')) {
+        if (await this.ask('Regenerate questions with the same settings?')) {
             // Clear previous output first
             document.getElementById('geminiOutput').value = '';
             
@@ -4368,256 +4523,218 @@ LENGTH REQUIREMENT: ${lengthNote}`;
     // Replace these in your script.js
     // ============================================
 
-    handleUserLogin(user) {
-        this.currentUser = user;
-        this.isLoggedIn = true;
-        dbManager.setUser(user.uid);
-        
-        this.showUserInterface();
-        this.loadUserData();
+    // ============================================
+    // BOOT + AUTH STATE
+    // ============================================
+
+    boot() {
+        this.registerServiceWorker();
+
+        const hasFirebase = typeof firebase !== 'undefined' && typeof auth !== 'undefined';
+        if (!hasFirebase) {
+            // Firebase SDK unavailable (blocked or offline on first visit): guests can still work
+            if (authManager.isGuest()) {
+                this.handleGuest();
+            } else {
+                window.location.replace('login.html');
+            }
+            return;
+        }
+
+        auth.onAuthStateChanged((user) => {
+            if (user) {
+                this.handleUserLogin(user);
+            } else if (this.wasLoggedIn && !this.loggingOut) {
+                // Signed out behind our back (session ended, password changed, other device)
+                this.dataLoaded = false;
+                this.hideSplash();
+                this.showSessionExpired();
+            } else if (authManager.isGuest()) {
+                this.handleGuest();
+            } else {
+                // Not logged in and not a guest: the login page is the front door
+                window.location.replace('login.html');
+            }
+        });
     }
 
-    handleUserLogout() {
+    registerServiceWorker() {
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker not registered:', err));
+            });
+        }
+    }
+
+    hideSplash() {
+        const splash = document.getElementById('bootSplash');
+        if (splash) splash.remove();
+    }
+
+    renderAll() {
+        this.updateTestBankList();
+        this.updateSelectOptions();
+        this.updateNotesList();
+        this.updateAnalytics();
+    }
+
+    handleGuest() {
         this.currentUser = null;
         this.isLoggedIn = false;
-        this.showAuthInterface();
-        
-        // Clear local data
+        this.dataLoaded = true;
         this.testBanks = {};
         this.notes = {};
-        this.updateTestBankList();
-        this.updateNotesList();
+        this.loadData();
+        this.loadNotes();
+        this.showAuthInterface();
+        this.renderAll();
+        this.hideSplash();
+    }
+
+    async handleUserLogin(user) {
+        this.currentUser = user;
+        this.isLoggedIn = true;
+        this.wasLoggedIn = true;
+        this.dataLoaded = false;
+        dbManager.setUser(user.uid);
+        this.showUserInterface();
+        this.hideSplash();            // show the page shell, sections show skeletons until data arrives
+        this.updateOnlineState();
+        await this.loadUserData();
+        this.syncProfileEmail(user);
+
+        let flash = null;
+        try { flash = sessionStorage.getItem('qm_flash'); sessionStorage.removeItem('qm_flash'); } catch (e) { /* ignore */ }
+        if (flash) this.showToast(flash, 'success');
     }
 
     showUserInterface() {
-        // Desktop: Hide auth buttons, show user menu
-        const desktopAuthButtons = document.getElementById('desktopAuthButtons');
-        const desktopUserMenu = document.getElementById('desktopUserMenu');
-        if (desktopAuthButtons) {
-            desktopAuthButtons.style.display = 'none';
-            desktopAuthButtons.style.visibility = 'hidden';
-        }
-        if (desktopUserMenu) {
-            desktopUserMenu.style.display = 'flex';
-            desktopUserMenu.style.visibility = 'visible';
-        }
-        
-        // Mobile: Hide auth buttons, show user menu
-        const mobileAuthButtons = document.getElementById('mobileAuthButtons');
-        const mobileUserMenu = document.getElementById('mobileUserMenu');
-        if (mobileAuthButtons) {
-            mobileAuthButtons.style.display = 'none';
-            mobileAuthButtons.style.visibility = 'hidden';
-        }
-        if (mobileUserMenu) {
-            mobileUserMenu.style.display = 'flex';
-            mobileUserMenu.style.visibility = 'visible';
-        }
-        
-        // Update username display
-        authManager.getCurrentUsername().then(username => {
-            const desktopUsername = document.getElementById('desktopUsername');
-            const mobileUsername = document.getElementById('mobileUsername');
-            if (desktopUsername) desktopUsername.textContent = username;
-            if (mobileUsername) mobileUsername.textContent = username;
-        }).catch(error => {
-            console.error('Failed to get username:', error);
+        const show = (id, display) => { const el = document.getElementById(id); if (el) el.style.display = display; };
+        show('desktopAuthButtons', 'none');
+        show('desktopUserMenu', 'flex');
+        show('mobileAuthButtons', 'none');
+        show('mobileUserMenu', 'flex');
+
+        authManager.getCurrentUsername().then((username) => {
+            ['desktopUsername', 'mobileUsername'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = username;
+            });
         });
     }
 
     showAuthInterface() {
-        // Desktop: Show auth buttons, hide user menu
-        const desktopAuthButtons = document.getElementById('desktopAuthButtons');
-        const desktopUserMenu = document.getElementById('desktopUserMenu');
-        if (desktopAuthButtons) {
-            desktopAuthButtons.style.display = 'flex';
-            desktopAuthButtons.style.visibility = 'visible';
-        }
-        if (desktopUserMenu) {
-            desktopUserMenu.style.display = 'none';
-            desktopUserMenu.style.visibility = 'hidden';
-        }
-        
-        // Mobile: Show auth buttons, hide user menu
-        const mobileAuthButtons = document.getElementById('mobileAuthButtons');
-        const mobileUserMenu = document.getElementById('mobileUserMenu');
-        if (mobileAuthButtons) {
-            mobileAuthButtons.style.display = 'flex';
-            mobileAuthButtons.style.visibility = 'visible';
-        }
-        if (mobileUserMenu) {
-            mobileUserMenu.style.display = 'none';
-            mobileUserMenu.style.visibility = 'hidden';
-        }
+        const show = (id, display) => { const el = document.getElementById(id); if (el) el.style.display = display; };
+        show('desktopAuthButtons', 'flex');
+        show('desktopUserMenu', 'none');
+        show('mobileAuthButtons', 'block');
+        show('mobileUserMenu', 'none');
     }
 
     async loadUserData() {
+        this.showSkeletons();
         try {
-            this.showLoading('Loading your data...');
-            
-            // Load test banks
-            const testBanks = await dbManager.loadTestBanks();
-            this.testBanks = testBanks;
-            this.updateTestBankList();
-            this.updateSelectOptions();
-            
-            // Load notes
-            const notes = await dbManager.loadNotes();
-            this.notes = notes;
-            this.updateNotesList();
-            
-            this.hideLoading();
-            this.showToast('Welcome back!', 'success');
+            this.testBanks = this.normalizeBanks(await dbManager.loadTestBanks());
+            this.notes = this.normalizeNotes(await dbManager.loadNotes());
+            this.dataLoaded = true;
+            this.renderAll();
+            this.mirrorToDevice();
         } catch (error) {
-            this.hideLoading();
             console.error('Load user data error:', error);
-            this.showToast('Failed to load data', 'error');
+            const mirror = this.readMirror();
+            if (mirror && !navigator.onLine) {
+                // Offline: keep the last known content on screen
+                this.testBanks = this.normalizeBanks(mirror.banks);
+                this.notes = this.normalizeNotes(mirror.notes);
+                this.dataLoaded = true;
+                this.renderAll();
+                return;
+            }
+            // dataLoaded stays false so an empty list can never overwrite the cloud copy
+            const d = this.describeError(error, 'load your data');
+            if (d.kind === 'session') { this.showSessionExpired(); return; }
+            const block = this.errorState({
+                title: 'Could not load your data',
+                text: d.kind === 'network'
+                    ? 'You are offline or the connection is weak. Your data is safe. Check your internet, then retry.'
+                    : 'Something went wrong on our side. Your data is safe. Try again in a moment.',
+                label: 'Try again',
+                onclick: 'app.retryLoad()'
+            });
+            ['testBankList', 'notesList', 'analyticsContent'].forEach((id) => { const el = document.getElementById(id); if (el) el.innerHTML = block; });
         }
+    }
+
+    retryLoad() {
+        return this.loadUserData();
+    }
+
+    // Keeps the stored email in step after the user confirms an email change
+    syncProfileEmail(user) {
+        if (!navigator.onLine || !user.email) return;
+        db.collection('users').doc(user.uid).set({ email: user.email }, { merge: true }).catch(() => {});
     }
 
     // ============================================
-    // AUTH MODALS
+    // ACCOUNT MODAL
     // ============================================
-
-    showLoginModal() {
-        const modal = document.getElementById('loginModal');
-        if (modal) {
-            modal.classList.add('active');
-            document.body.classList.add('modal-open');
-        }
-        
-        const usernameInput = document.getElementById('loginUsername');
-        const passwordInput = document.getElementById('loginPassword');
-        if (usernameInput) usernameInput.value = '';
-        if (passwordInput) passwordInput.value = '';
-        
-        this.closeMobileMenu();
-    }
-
-    closeLoginModal() {
-        const modal = document.getElementById('loginModal');
-        if (modal) {
-            modal.classList.remove('active');
-            document.body.classList.remove('modal-open');
-        }
-    }
-
-    showSignupModal() {
-        const modal = document.getElementById('signupModal');
-        if (modal) {
-            modal.classList.add('active');
-            document.body.classList.add('modal-open');
-        }
-        
-        const usernameInput = document.getElementById('signupUsername');
-        const passwordInput = document.getElementById('signupPassword');
-        const confirmInput = document.getElementById('signupConfirmPassword');
-        const passwordMsg = document.getElementById('signupPasswordMessage');
-        const confirmMsg = document.getElementById('signupConfirmMessage');
-        
-        if (usernameInput) usernameInput.value = '';
-        if (passwordInput) passwordInput.value = '';
-        if (confirmInput) confirmInput.value = '';
-        if (passwordMsg) passwordMsg.textContent = '';
-        if (confirmMsg) confirmMsg.textContent = '';
-        
-        this.closeMobileMenu();
-    }
-
-    closeSignupModal() {
-        const modal = document.getElementById('signupModal');
-        if (modal) {
-            modal.classList.remove('active');
-            document.body.classList.remove('modal-open');
-        }
-    }
 
     showUserModal() {
-        // Check if exam is ongoing
         if (this.examLocked) {
             this.showExamWarning();
             return;
         }
-        
-        const modal = document.getElementById('userModal');
-        if (modal) {
-            modal.classList.add('active');
-            document.body.classList.add('modal-open');
-        }
-        
-        // Switch to username tab by default
+        const user = auth.currentUser;
+        if (!user) return;
+
         this.switchUserTab('username');
-        
-        const newUsernameInput = document.getElementById('newUsername');
-        const currentPassInput = document.getElementById('currentPassword');
-        const newPassInput = document.getElementById('newPassword');
-        const confirmPassInput = document.getElementById('confirmNewPassword');
-        const newPassMsg = document.getElementById('newPasswordMessage');
-        const confirmPassMsg = document.getElementById('confirmNewPasswordMessage');
-        
-        if (newUsernameInput) newUsernameInput.value = '';
-        if (currentPassInput) currentPassInput.value = '';
-        if (newPassInput) newPassInput.value = '';
-        if (confirmPassInput) confirmPassInput.value = '';
-        if (newPassMsg) newPassMsg.textContent = '';
-        if (confirmPassMsg) confirmPassMsg.textContent = '';
-        
+        ['newUsername', 'currentPassword', 'newPassword', 'confirmNewPassword'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.value = ''; if (el.type === 'text' && id !== 'newUsername') el.type = 'password'; }
+        });
+        ['newPasswordMessage', 'confirmNewPasswordMessage'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.textContent = ''; el.className = 'input-message'; }
+        });
+
+        const emailInput = document.getElementById('accountEmail');
+        const emailBtn = document.getElementById('changeEmailBtn');
+        const hint = document.getElementById('accountEmailHint');
+        emailInput.value = user.email || '';
+        this.unflag('accountEmail');
+        const passwordUser = authManager.hasPasswordLogin();
+        emailInput.readOnly = !passwordUser;
+        emailBtn.style.display = passwordUser ? '' : 'none';
+        if (!passwordUser) {
+            hint.textContent = 'Your email comes from Google. To change it, update your Google account.';
+        } else if ((user.email || '').endsWith('@quizmaster.app')) {
+            hint.textContent = 'This is an old sign-in address that cannot receive emails. Enter a real email, like a Gmail address, to use for login and password resets.';
+        } else {
+            hint.textContent = user.emailVerified ? 'Verified. Use this email to log in.' : 'Not verified yet. Open the link we emailed you.';
+        }
+        const pwForm = document.getElementById('passwordForm');
+        const pwNote = document.getElementById('passwordGoogleNote');
+        if (pwForm && pwNote) { pwForm.style.display = passwordUser ? '' : 'none'; pwNote.style.display = passwordUser ? 'none' : ''; }
+        authManager.getCurrentUsername().then((name) => { document.getElementById('newUsername').value = name; });
+
+        document.getElementById('userModal').classList.add('active');
+        document.body.classList.add('modal-open');
         this.closeMobileMenu();
     }
 
     switchUserTab(tab) {
-        // Hide all tab contents
-        document.getElementById('usernameTabContent').style.display = 'none';
-        document.getElementById('passwordTabContent').style.display = 'none';
-        document.getElementById('dangerTabContent').style.display = 'none';
-        
-        // Remove active class from all tabs
-        document.getElementById('usernameTabBtn').classList.remove('active');
-        document.getElementById('passwordTabBtn').classList.remove('active');
-        document.getElementById('dangerTabBtn').classList.remove('active');
-        
-        // Reset tab styles
-        const tabs = document.querySelectorAll('.user-modal-tab');
-        tabs.forEach(t => {
-            t.style.color = '#6c757d';
-            t.style.borderBottom = '3px solid transparent';
+        const map = { username: 'usernameTab', password: 'passwordTab', danger: 'dangerTab' };
+        Object.keys(map).forEach((key) => {
+            document.getElementById(map[key] + 'Content').style.display = key === tab ? 'block' : 'none';
+            const btn = document.getElementById(map[key] + 'Btn');
+            btn.classList.toggle('active', key === tab);
+            btn.setAttribute('aria-selected', String(key === tab));
         });
-        
-        // Show selected tab and mark as active
-        if (tab === 'username') {
-            document.getElementById('usernameTabContent').style.display = 'block';
-            document.getElementById('usernameTabBtn').classList.add('active');
-            document.getElementById('usernameTabBtn').style.color = '#667eea';
-            document.getElementById('usernameTabBtn').style.borderBottom = '3px solid #667eea';
-        } else if (tab === 'password') {
-            document.getElementById('passwordTabContent').style.display = 'block';
-            document.getElementById('passwordTabBtn').classList.add('active');
-            document.getElementById('passwordTabBtn').style.color = '#667eea';
-            document.getElementById('passwordTabBtn').style.borderBottom = '3px solid #667eea';
-        } else if (tab === 'danger') {
-            document.getElementById('dangerTabContent').style.display = 'block';
-            document.getElementById('dangerTabBtn').classList.add('active');
-            document.getElementById('dangerTabBtn').style.color = '#667eea';
-            document.getElementById('dangerTabBtn').style.borderBottom = '3px solid #667eea';
-        }
     }
 
     closeUserModal() {
-        const modal = document.getElementById('userModal');
-        if (modal) {
-            modal.classList.remove('active');
-            document.body.classList.remove('modal-open');
-        }
-    }
-
-    switchToSignup() {
-        this.closeLoginModal();
-        this.showSignupModal();
-    }
-
-    switchToLogin() {
-        this.closeSignupModal();
-        this.showLoginModal();
+        document.getElementById('userModal').classList.remove('active');
+        document.body.classList.remove('modal-open');
     }
 
     // ============================================
@@ -4626,363 +4743,228 @@ LENGTH REQUIREMENT: ${lengthNote}`;
 
     toggleMobileMenu() {
         const overlay = document.getElementById('mobileMenuOverlay');
-        const hamburger = document.getElementById('hamburgerBtn');
-        
-        if (!overlay || !hamburger) return;
-        
-        if (overlay.classList.contains('active')) {
-            this.closeMobileMenu();
-        } else {
+        if (!overlay) return;
+        if (overlay.classList.contains('active')) this.closeMobileMenu();
+        else {
             overlay.classList.add('active');
-            hamburger.classList.add('active');
+            const hb = document.getElementById('hamburgerBtn');
+            if (hb) { hb.classList.add('active'); hb.setAttribute('aria-expanded', 'true'); }
         }
     }
 
     closeMobileMenu() {
         const overlay = document.getElementById('mobileMenuOverlay');
-        const hamburger = document.getElementById('hamburgerBtn');
-        
+        const hb = document.getElementById('hamburgerBtn');
         if (overlay) overlay.classList.remove('active');
-        if (hamburger) hamburger.classList.remove('active');
+        if (hb) { hb.classList.remove('active'); hb.setAttribute('aria-expanded', 'false'); }
     }
 
     // ============================================
-    // PASSWORD VALIDATION
+    // PASSWORD FIELDS
     // ============================================
 
     togglePasswordVisibility(inputId) {
         const input = document.getElementById(inputId);
         if (!input) return;
-        
-        const button = input.nextElementSibling;
-        if (!button) return;
-        
-        const icon = button.querySelector('.eye-icon');
-        if (!icon) return;
-        
-        if (input.type === 'password') {
-            input.type = 'text';
-            icon.textContent = '👁️‍🗨️';
-        } else {
-            input.type = 'password';
-            icon.textContent = '👁️';
-        }
+        const icon = input.parentElement.querySelector('.eye-icon');
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        if (icon) icon.textContent = show ? '🙈' : '👁️';
     }
 
     validatePassword(inputId) {
         const input = document.getElementById(inputId);
         const message = document.getElementById(inputId + 'Message');
-        
         if (!input || !message) return;
-        
-        const password = input.value;
-        
-        if (password.length === 0) {
-            message.textContent = '';
-            message.className = 'input-message';
-            return;
-        }
-        
-        if (password.length < 6) {
-            message.textContent = '❌ Password too short (minimum 6 characters)';
-            message.className = 'input-message error';
-            return;
-        }
-        
-        if (password.length < 8) {
-            message.textContent = '⚠️ Weak password (recommended 8+ characters)';
-            message.className = 'input-message warning';
-            return;
-        }
-        
-        const hasUpper = /[A-Z]/.test(password);
-        const hasLower = /[a-z]/.test(password);
-        const hasNumber = /[0-9]/.test(password);
-        const hasSpecial = /[!@#$%^&*(),.?":{}|<>]/.test(password);
-        
-        const strength = [hasUpper, hasLower, hasNumber, hasSpecial].filter(Boolean).length;
-        
-        if (strength >= 3) {
-            message.textContent = '✅ Strong password';
-            message.className = 'input-message success';
-        } else if (strength >= 2) {
-            message.textContent = '✓ Good password';
-            message.className = 'input-message info';
-        } else {
-            message.textContent = '⚠️ Consider adding numbers or special characters';
-            message.className = 'input-message warning';
-        }
-    }
+        if (!input.value) { message.textContent = ''; message.className = 'input-message'; return; }
 
-    validateConfirmPassword(context) {
-        let passwordId, confirmId, messageId;
-        
-        if (context === 'signup') {
-            passwordId = 'signupPassword';
-            confirmId = 'signupConfirmPassword';
-            messageId = 'signupConfirmMessage';
-        } else if (context === 'user') {
-            passwordId = 'newPassword';
-            confirmId = 'confirmNewPassword';
-            messageId = 'confirmNewPasswordMessage';
-        }
-        
-        const password = document.getElementById(passwordId);
-        const confirm = document.getElementById(confirmId);
-        const message = document.getElementById(messageId);
-        
-        if (!password || !confirm || !message) return;
-        
-        if (confirm.value.length === 0) {
-            message.textContent = '';
-            message.className = 'input-message';
-            return;
-        }
-        
-        if (password.value === confirm.value) {
-            message.textContent = '✅ Passwords match';
+        const res = authManager.checkPassword(input.value);
+        const missing = [];
+        if (!res.checks.length) missing.push('8+ characters');
+        if (!res.checks.upper) missing.push('an uppercase letter');
+        if (!res.checks.lower) missing.push('a lowercase letter');
+        if (!res.checks.number) missing.push('a number');
+        if (!res.checks.special) missing.push('a symbol');
+        if (!res.checks.noSpaces) missing.push('no spaces');
+        if (!res.checks.notCommon) missing.push('a less common password');
+
+        if (res.valid) {
+            message.textContent = `✅ ${res.label} password`;
             message.className = 'input-message success';
         } else {
-            message.textContent = '❌ Passwords do not match';
+            message.textContent = `❌ Needs: ${missing.join(', ')}`;
             message.className = 'input-message error';
         }
     }
 
+    validateConfirmPassword() {
+        const pw = document.getElementById('newPassword');
+        const confirmEl = document.getElementById('confirmNewPassword');
+        const message = document.getElementById('confirmNewPasswordMessage');
+        if (!pw || !confirmEl || !message) return;
+        if (!confirmEl.value) { message.textContent = ''; message.className = 'input-message'; return; }
+        const same = pw.value === confirmEl.value;
+        message.textContent = same ? '✅ Passwords match' : '❌ Passwords do not match';
+        message.className = 'input-message ' + (same ? 'success' : 'error');
+    }
+
     // ============================================
-    // AUTH ACTIONS
+    // ACCOUNT ACTIONS
     // ============================================
 
-    async loginUser() {
-        const usernameInput = document.getElementById('loginUsername');
-        const passwordInput = document.getElementById('loginPassword');
-        
-        if (!usernameInput || !passwordInput) {
-            this.showToast('Form elements not found', 'error');
+    async logoutUser() {
+        if (this.examLocked) {
+            this.showExamWarning();
             return;
         }
-        
-        const username = usernameInput.value.trim();
-        const password = passwordInput.value;
-        
-        if (!username || !password) {
-            this.showToast('Please fill in all fields', 'warning');
-            return;
-        }
-        
-        this.showLoading('Logging in...');
-        
+        const ok = await UI.confirm({ title: 'Log out?', message: 'You will need to log in again to see your cloud data.', confirmText: 'Log out', icon: '🚪' });
+        if (!ok) return;
+
+        this.showLoading('Logging out...');
         try {
-            await authManager.signIn(username, password);
-            this.closeLoginModal();
+            this.loggingOut = true;
+            await authManager.signOut();
+            authManager.endGuest();
+            try { sessionStorage.setItem('qm_flash_login', 'You are logged out. Your data is saved in your account. Log in any time to pick up where you left off.'); } catch (e) { /* ignore */ }
+            window.location.replace('login.html');
+        } catch (error) {
             this.hideLoading();
+            this.showToast('Could not log out. Check your connection and try again.', 'error');
+        }
+    }
+
+    async changeEmail() {
+        const input = document.getElementById('accountEmail');
+        const next = input.value.trim().toLowerCase();
+        const problem = authManager.validateEmail(next);
+        if (problem) { this.flag('accountEmail', problem); return; }
+        if (next === (auth.currentUser.email || '').toLowerCase()) { this.flag('accountEmail', 'This is already your email. Enter a new one.'); return; }
+        if (next.endsWith('@quizmaster.app')) { this.flag('accountEmail', 'Use a real email you can open, like a Gmail address.'); return; }
+        if (!this.requireOnline('Changing your email')) return;
+
+        const password = await UI.prompt({
+            title: 'Confirm it is you',
+            message: 'Enter your current password to change your email.',
+            label: 'Current password',
+            type: 'password',
+            confirmText: 'Send confirmation',
+            icon: '🔒',
+            validate: (v) => (v ? null : 'Enter your current password.')
+        });
+        if (!password) return;
+
+        this.showLoading('Sending confirmation...');
+        try {
+            const old = auth.currentUser.email;
+            await authManager.changeEmail(next, password);
+            this.hideLoading();
+            await UI.alert({
+                title: 'Check your new inbox',
+                icon: '📬',
+                message: `We sent a confirmation link to ${next}.\n\nYour email changes after you open it. Until then, keep logging in with ${old}. After it changes, log in with ${next}.`,
+                okText: 'Got it'
+            });
+        } catch (error) {
+            this.hideLoading();
+            if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') this.showToast(error.message, 'error');
+            else if (error.code === 'auth/email-already-in-use') this.flag('accountEmail', 'That email already has an account. Use a different one.');
+            else if (error.code === 'app/validation') this.flag('accountEmail', error.message);
+            else this.showToast(error.message || 'Could not change your email. Try again in a moment.', 'error');
+        }
+    }
+
+    async updateUsername() {
+        const input = document.getElementById('newUsername');
+        const name = input.value.trim();
+        if (!name) { this.flag('newUsername', 'Enter a display name, 3 to 40 characters.'); return; }
+
+        this.showLoading('Saving...');
+        try {
+            const saved = await authManager.updateUsername(name);
+            ['desktopUsername', 'mobileUsername'].forEach((id) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = saved;
+            });
+            this.hideLoading();
+            this.showToast('Display name saved. It now shows in the header.', 'success');
         } catch (error) {
             this.hideLoading();
             this.showToast(error.message, 'error');
         }
     }
 
-    async signupUser() {
-        const usernameInput = document.getElementById('signupUsername');
-        const passwordInput = document.getElementById('signupPassword');
-        const confirmInput = document.getElementById('signupConfirmPassword');
-        
-        if (!usernameInput || !passwordInput || !confirmInput) {
-            this.showToast('Form elements not found', 'error');
-            return;
-        }
-        
-        const username = usernameInput.value.trim();
-        const password = passwordInput.value;
-        const confirmPassword = confirmInput.value;
-        
-        if (!username || !password || !confirmPassword) {
-            this.showToast('Please fill in all fields', 'warning');
-            return;
-        }
-        
-        if (username.length < 3) {
-            this.showToast('Username must be at least 3 characters', 'warning');
-            return;
-        }
-        
-        if (password.length < 6) {
-            this.showToast('Password must be at least 6 characters', 'warning');
-            return;
-        }
-        
-        if (password !== confirmPassword) {
-            this.showToast('Passwords do not match', 'error');
-            return;
-        }
-        
-        this.showLoading('Creating account...');
-        
-        try {
-            await authManager.signUp(username, password);
-            this.closeSignupModal();
-            this.hideLoading();
-            this.showToast('Account created successfully!', 'success');
-        } catch (error) {
-            this.hideLoading();
-            if (error.message.includes('already taken')) {
-                this.showToast('Username already taken', 'error');
-            } else {
-                this.showToast(error.message, 'error');
-            }
-        }
-    }
-
-    async logoutUser() {
-        // Check if exam is ongoing
-        if (this.examLocked) {
-            this.showExamWarning();
-            return;
-        }
-        
-        if (confirm('Are you sure you want to log out?')) {
-            this.showLoading('Logging out...');
-            
-            try {
-                await authManager.signOut();
-                this.hideLoading();
-                this.showToast('Logged out successfully', 'info');
-                this.closeMobileMenu();
-            } catch (error) {
-                this.hideLoading();
-                this.showToast('Failed to log out', 'error');
-            }
-        }
-    }
-
-    async updateUsername() {
-        const newUsernameInput = document.getElementById('newUsername');
-        if (!newUsernameInput) return;
-        
-        const newUsername = newUsernameInput.value.trim();
-        
-        if (!newUsername) {
-            this.showToast('Please enter a new username', 'warning');
-            return;
-        }
-        
-        if (newUsername.length < 3) {
-            this.showToast('Username must be at least 3 characters', 'warning');
-            return;
-        }
-        
-        this.showLoading('Updating username...');
-        
-        try {
-            await authManager.updateUsername(newUsername);
-            
-            const desktopUsername = document.getElementById('desktopUsername');
-            const mobileUsername = document.getElementById('mobileUsername');
-            if (desktopUsername) desktopUsername.textContent = newUsername;
-            if (mobileUsername) mobileUsername.textContent = newUsername;
-            
-            this.hideLoading();
-            this.showToast('Username updated successfully!', 'success');
-            newUsernameInput.value = '';
-        } catch (error) {
-            this.hideLoading();
-            if (error.message.includes('already taken')) {
-                this.showToast('Username already taken', 'error');
-            } else {
-                this.showToast(error.message, 'error');
-            }
-        }
-    }
-
     async updatePassword() {
-        const currentPasswordInput = document.getElementById('currentPassword');
-        const newPasswordInput = document.getElementById('newPassword');
-        const confirmNewPasswordInput = document.getElementById('confirmNewPassword');
-        
-        if (!currentPasswordInput || !newPasswordInput || !confirmNewPasswordInput) return;
-        
-        const currentPassword = currentPasswordInput.value;
-        const newPassword = newPasswordInput.value;
-        const confirmNewPassword = confirmNewPasswordInput.value;
-        
-        if (!currentPassword || !newPassword || !confirmNewPassword) {
-            this.showToast('Please fill in all fields', 'warning');
-            return;
-        }
-        
-        if (newPassword.length < 6) {
-            this.showToast('New password must be at least 6 characters', 'warning');
-            return;
-        }
-        
-        if (newPassword !== confirmNewPassword) {
-            this.showToast('New passwords do not match', 'error');
-            return;
-        }
-        
+        const current = document.getElementById('currentPassword').value;
+        const next = document.getElementById('newPassword').value;
+        const confirmNext = document.getElementById('confirmNewPassword').value;
+
+        let bad = false;
+        if (!current) bad = !this.flag('currentPassword', 'Enter your current password.') || bad;
+        if (!next) bad = !this.flag('newPassword', 'Enter a new password.') || bad;
+        if (!confirmNext) bad = !this.flag('confirmNewPassword', 'Re-type the new password.') || bad;
+        if (bad) return;
+        if (next !== confirmNext) { this.flag('confirmNewPassword', 'Passwords do not match. Re-type the new password.'); return; }
+
         this.showLoading('Updating password...');
-        
         try {
-            await authManager.updatePassword(currentPassword, newPassword);
-            
+            await authManager.updatePassword(current, next);
             this.hideLoading();
-            this.showToast('Password updated successfully!', 'success');
-            
-            currentPasswordInput.value = '';
-            newPasswordInput.value = '';
-            confirmNewPasswordInput.value = '';
-            
-            const newPasswordMsg = document.getElementById('newPasswordMessage');
-            const confirmPasswordMsg = document.getElementById('confirmNewPasswordMessage');
-            if (newPasswordMsg) newPasswordMsg.textContent = '';
-            if (confirmPasswordMsg) confirmPasswordMsg.textContent = '';
+            this.showToast('Password changed. Use the new one the next time you log in.', 'success');
+            ['currentPassword', 'newPassword', 'confirmNewPassword'].forEach((id) => { document.getElementById(id).value = ''; });
+            ['newPasswordMessage', 'confirmNewPasswordMessage'].forEach((id) => {
+                const el = document.getElementById(id);
+                el.textContent = ''; el.className = 'input-message';
+            });
         } catch (error) {
             this.hideLoading();
-            if (error.code === 'auth/wrong-password') {
-                this.showToast('Current password is incorrect', 'error');
-            } else {
-                this.showToast('Failed to update password', 'error');
-            }
+            this.showToast(error.message, 'error');
         }
     }
 
     async confirmDeleteAccount() {
-        const confirmed = confirm('⚠️ WARNING: This action cannot be undone!\n\nAll your test banks, notes, and data will be permanently deleted.\n\nAre you absolutely sure you want to delete your account?');
-        
+        const confirmed = await UI.confirm({
+            title: 'Delete your account?',
+            message: 'This cannot be undone. All your test banks, notes, saved quizzes, and attempts will be permanently deleted.',
+            confirmText: 'Continue',
+            danger: true
+        });
         if (!confirmed) return;
-        
-        const password = prompt('Enter your password to confirm account deletion:');
-        
-        if (!password) return;
-        
+
+        let password = '';
+        if (authManager.hasPasswordLogin()) {
+            password = await UI.prompt({
+                title: 'Confirm with your password',
+                label: 'Password',
+                type: 'password',
+                confirmText: 'Delete account',
+                icon: '🔒',
+                danger: true,
+                validate: (v) => (v ? null : 'Enter your password.')
+            });
+            if (!password) return;
+        }
+
         this.showLoading('Deleting account...');
-        
         try {
             await authManager.deleteAccount(password);
-            
-            this.closeUserModal();
             this.hideLoading();
-            this.showToast('Account deleted successfully', 'info');
+            this.closeUserModal();
+            authManager.endGuest();
+            try { sessionStorage.setItem('qm_flash_login', 'Your account and all its data were deleted. You can create a new account any time.'); } catch (e) { /* ignore */ }
+            window.location.replace('login.html');
         } catch (error) {
             this.hideLoading();
-            if (error.code === 'auth/wrong-password') {
-                this.showToast('Incorrect password', 'error');
-            } else {
-                this.showToast('Failed to delete account', 'error');
-            }
+            this.showToast(error.message, 'error');
         }
     }
 
     setupAutoSaveOnUnload() {
         window.addEventListener('beforeunload', (e) => {
-            // Only prompt if quiz is active and timer is not enabled
+            // Warn only while a quiz without a timer is running
             if (this.quizState.isActive && !this.quizState.timeLimit) {
                 e.preventDefault();
-                e.returnValue = 'Are you sure you want to refresh? Your quiz progress will be saved automatically.';
-                
-                // Try to save quiz progress
+                e.returnValue = '';
                 this.autoSaveQuizProgress();
-                
-                return e.returnValue;
             }
         });
     }
@@ -4992,26 +4974,22 @@ LENGTH REQUIREMENT: ${lengthNote}`;
             const selectedBank = document.getElementById('selectBank')?.value;
             if (!selectedBank || !this.quizState.isActive) return;
 
-            const quizData = {
+            const savedQuizzes = JSON.parse(localStorage.getItem('savedQuizzes') || '{}');
+            savedQuizzes[selectedBank] = {
                 currentIndex: this.quizState.currentIndex,
                 answers: this.quizState.answers,
                 startTime: this.quizState.startTime,
                 immediateMode: this.quizState.immediateMode,
-                totalQuestions: this.currentQuestions.length
-            };
-
-            // Save to localStorage (works for both logged-in and guests)
-            const savedQuizzes = JSON.parse(localStorage.getItem('savedQuizzes') || '{}');
-            savedQuizzes[selectedBank] = {
-                ...quizData,
+                questions: this.currentQuestions,
+                totalQuestions: this.currentQuestions.length,
                 savedAt: new Date().toISOString()
             };
             localStorage.setItem('savedQuizzes', JSON.stringify(savedQuizzes));
-            
-            console.log('Quiz auto-saved on refresh');
         } catch (error) {
             console.error('Auto-save error:', error);
         }
     }
 }
+
 const app = new QuizMasterApp();
+app.boot();
