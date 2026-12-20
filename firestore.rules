@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Each user can only read/write their own profile, banks, notes and saved quizzes
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+      match /savedQuizzes/{doc} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+    }
+
+    // Share links: the 32-character code is the secret. Anyone signed in who knows it can read it
+    // (but cannot list the collection). Only the creator can create/delete, and only for themselves.
+    match /sharedBanks/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+      allow list: if request.auth != null && resource.data.createdBy == request.auth.uid;
+    }
+    match /sharedNotes/{code} {
+      allow get: if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.createdBy == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.createdBy == request.auth.uid;
+      allow list: if request.auth != null && resource.data.createdBy == request.auth.uid;
+    }
+  }
+}

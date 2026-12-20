@@ -1,9 +1,7 @@
 {
-  "name": "quizmaster-ai",
-  "version": "1.0.0",
-  "description": "QuizMaster with Gemini AI Integration",
-  "main": "index.html",
-  "dependencies": {
-    "node-fetch": "^2.6.7"
-  }
+  "name": "quizmaster",
+  "version": "2.0.0",
+  "private": true,
+  "description": "QuizMaster – test banks, flashcards, quizzes, notes and analytics (PWA) with Gemini question generation",
+  "engines": { "node": ">=18" }
 }

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>QuizMaster | Build test banks, study, quiz, and track your scores</title>
+    <meta name="description" content="QuizMaster is a study workspace: create test banks from your own questions, review them as flashcards, take quizzes, keep notes, and track your scores.">
+    <meta name="theme-color" content="#0f3460">
+    <meta name="color-scheme" content="dark">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="assets/icons/icon.svg">
+    <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+    <meta property="og:title" content="QuizMaster">
+    <meta property="og:description" content="Create test banks, study with flashcards, take quizzes, keep notes, and track your scores.">
+    <meta property="og:type" content="website">
+    <script>document.documentElement.classList.add("js")</script>
+    <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/landing.css">
+</head>
+<body class="landing">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header">
+        <div class="wrap site-header-inner">
+            <a class="brand" href="index.html" aria-label="QuizMaster home">
+                <span class="brand-mark" aria-hidden="true">📚</span> QuizMaster
+            </a>
+            <nav class="site-nav" aria-label="Page sections">
+                <a href="#overview">Overview</a>
+                <a href="#features">Features</a>
+                <a href="#how-to-use">How to use</a>
+            </nav>
+            <a class="qm-btn qm-btn-outline" href="login.html">Get started</a>
+        </div>
+    </header>
+
+    <main id="main">
+        <!-- HERO -->
+        <section class="hero">
+            <div class="floaters" aria-hidden="true">
+                <span style="--x:6%;--d:15s;--s:2.2rem;--delay:0s">?</span>
+                <span style="--x:18%;--d:19s;--s:1.6rem;--delay:-6s">A</span>
+                <span style="--x:33%;--d:17s;--s:2rem;--delay:-3s">✓</span>
+                <span style="--x:52%;--d:21s;--s:1.5rem;--delay:-11s">B</span>
+                <span style="--x:68%;--d:16s;--s:2.4rem;--delay:-8s">?</span>
+                <span style="--x:80%;--d:20s;--s:1.7rem;--delay:-2s">C</span>
+                <span style="--x:91%;--d:18s;--s:2rem;--delay:-13s">✓</span>
+                <span style="--x:44%;--d:23s;--s:1.4rem;--delay:-16s">D</span>
+            </div>
+            <div class="wrap hero-grid">
+                <div class="hero-copy">
+                    <h1>Turn your own questions into quizzes, flashcards, and scores.</h1>
+                    <p class="lead">QuizMaster is a study workspace. Paste your questions into test banks, review them as flashcards, take quizzes, keep notes, and see how your scores change over time.</p>
+                    <div class="hero-actions">
+                        <a class="qm-btn qm-btn-primary qm-btn-lg" href="login.html">Get started</a>
+                        <a class="qm-btn qm-btn-ghost qm-btn-lg" href="#how-to-use">See how it works</a>
+                    </div>
+                    <p class="hero-note">No account needed. You can also continue as a guest.</p>
+                </div>
+
+                <!-- Static sample of the quiz screen (decorative) -->
+                <figure class="sample" id="sample" aria-label="Sample of the QuizMaster quiz screen">
+                    <div class="sample-bar" aria-hidden="true"><span id="sampleBar"></span></div>
+                    <div class="sample-head">
+                        <strong id="sampleCount">Question 1 of 3</strong>
+                        <span class="sample-timer" id="sampleTimer">⏱️ 12:45</span>
+                    </div>
+                    <p class="sample-q" id="sampleQ">Which layer of the OSI model is responsible for routing packets?</p>
+                    <ul class="sample-options" id="sampleOptions">
+                        <li>A. Data Link layer</li>
+                        <li>B. Transport layer</li>
+                        <li>C. Network layer</li>
+                        <li>D. Session layer</li>
+                    </ul>
+                    <figcaption>Sample question. Answers can be shown right after each question.</figcaption>
+                </figure>
+            </div>
+        </section>
+
+        <!-- OVERVIEW -->
+        <section class="section reveal" id="overview" aria-labelledby="overview-title">
+            <div class="wrap two-col">
+                <div>
+                    <h2 id="overview-title">Overview</h2>
+                    <p>QuizMaster keeps everything you need to prepare for a test in one place. You write or paste the questions, so every quiz and flashcard comes from material you chose.</p>
+                    <p>Test banks hold your questions. From a bank you can study with flashcards or take a quiz, and each attempt is recorded so the Analytics tab can show how you are doing. Notes sit alongside your banks for anything that does not fit a question.</p>
+                </div>
+                <div class="panel reveal">
+                    <h3>Use it your way</h3>
+                    <dl class="compare">
+                        <dt>With an account</dt>
+                        <dd>Test banks, notes, saved quizzes, and attempts are stored online and follow you to any device. Sharing by link is available.</dd>
+                        <dt>As a guest</dt>
+                        <dd>Everything works without signing up. Your data is kept in this browser on this device only, and sharing is not available.</dd>
+                    </dl>
+                </div>
+            </div>
+        </section>
+
+        <!-- FEATURES -->
+        <section class="section section-alt" id="features" aria-labelledby="features-title">
+            <div class="wrap">
+                <h2 id="features-title">Features</h2>
+                <p class="section-intro">The app is organized into five tabs, plus an AI question generator.</p>
+
+                <div class="feature-list">
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>Manage</h3><div class="art art-manage" aria-hidden="true"><i></i><i></i><i></i><b>+</b></div></div>
+                        <div>
+                            <p>Create a test bank by naming it and pasting your questions in a simple text format.</p>
+                            <ul>
+                                <li>Mark correct answers with an asterisk. More than one asterisk makes a multiple-answer question.</li>
+                                <li>View, search, edit, and delete questions or whole banks.</li>
+                                <li>Export all banks as JSON or PDF, and import them back from a JSON file or a share link.</li>
+                                <li>Share a bank by link (signed-in users, link lasts 1 hour).</li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>AI Generate</h3><div class="art art-ai" aria-hidden="true"><em>✨</em><i></i><i></i><i></i></div></div>
+                        <div>
+                            <p>Let AI draft questions for you, then review them before adding them to a bank.</p>
+                            <ul>
+                                <li>Start from a topic, or upload a PDF, image, or text file to generate questions from that material.</li>
+                                <li>Choose the number of questions, question length, and difficulty.</li>
+                                <li>Regenerate or clear the result before you use it.</li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>Study</h3><div class="art art-study" aria-hidden="true"><div class="flip"><span class="face front">Q?</span><span class="face back">A</span></div></div></div>
+                        <div>
+                            <p>Go through a test bank as flashcards.</p>
+                            <ul>
+                                <li>Flip a card to see the answer, and move with Previous and Next (or swipe on a phone).</li>
+                                <li>Shuffle the cards at any time.</li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>Quiz</h3><div class="art art-quiz" aria-hidden="true"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18"/><circle class="ring" cx="22" cy="22" r="18"/></svg><div><i></i><i class="pick"></i><i></i></div></div></div>
+                        <div>
+                            <p>Take a quiz from any test bank with the settings you want.</p>
+                            <ul>
+                                <li>Pick how many questions to answer, and shuffle questions and answer choices.</li>
+                                <li>Show the correct answer right after each question, or only at the end.</li>
+                                <li>Turn on a timer with your own time limit.</li>
+                                <li>Save a quiz and continue it later.</li>
+                                <li>Review every question and your answers when you finish, then retake the test.</li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>Notes</h3><div class="art art-notes" aria-hidden="true"><i></i><i></i><i></i><u></u></div></div>
+                        <div>
+                            <p>Write study notes in a rich-text editor next to your test banks.</p>
+                            <ul>
+                                <li>Format text, lists, tables, links, and images.</li>
+                                <li>Import PDF notes to read them in the app.</li>
+                                <li>Export a note as PDF, DOCX, TXT, or HTML, or share it by link (signed-in users).</li>
+                            </ul>
+                        </div>
+                    </article>
+
+                    <article class="feature reveal">
+                        <div class="feature-head"><h3>Analytics</h3><div class="art art-stats" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div></div>
+                        <div>
+                            <p>See how your quizzes are going.</p>
+                            <ul>
+                                <li>Totals for test banks, attempts, and overall score.</li>
+                                <li>Average, best, worst, and latest score for each test bank.</li>
+                                <li>Bar chart, score-distribution pie chart, and table views.</li>
+                            </ul>
+                        </div>
+                    </article>
+                </div>
+            </div>
+        </section>
+
+        <!-- HOW TO USE -->
+        <section class="section" id="how-to-use" aria-labelledby="how-title">
+            <div class="wrap">
+                <h2 id="how-title">How to use QuizMaster</h2>
+                <ol class="steps">
+                    <li class="reveal">
+                        <div>
+                            <h3>Open the app</h3>
+                            <p>Select <strong>Get started</strong>, then log in or create an account. If you would rather not, choose <strong>Continue as guest</strong>.</p>
+                        </div>
+                    </li>
+                    <li class="reveal">
+                        <div>
+                            <h3>Create a test bank</h3>
+                            <p>In the <strong>Manage</strong> tab, type a bank title, paste your questions, and select <strong>Save Test Bank</strong>. Every question needs exactly four options, with the correct one marked by an asterisk.</p>
+                            <pre class="format" aria-label="Question format example"><code>Q1: Question text.
+A. Option 1
+B. Option 2
+C. Option 3
+*D. Correct answer
+
+Q2: Next question text.
+A. Option 1
+*B. Correct answer
+C. Option 3
+D. Option 4</code></pre>
+                            <p>No questions yet? Use <strong>AI Generate</strong> to draft them from a topic or a file.</p>
+                        </div>
+                    </li>
+                    <li class="reveal">
+                        <div>
+                            <h3>Study with flashcards</h3>
+                            <p>Open the <strong>Study</strong> tab, choose a test bank, and flip through the cards.</p>
+                        </div>
+                    </li>
+                    <li class="reveal">
+                        <div>
+                            <h3>Take a quiz</h3>
+                            <p>Open the <strong>Quiz</strong> tab, choose a test bank, set your options, and select <strong>Start Quiz</strong>. Use <strong>Save Quiz</strong> to continue later.</p>
+                        </div>
+                    </li>
+                    <li class="reveal">
+                        <div>
+                            <h3>Check your progress</h3>
+                            <p>Open <strong>Analytics</strong> to see your averages, best and worst scores, and charts. Keep extra material in the <strong>Notes</strong> tab.</p>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- FINAL CALL TO ACTION -->
+        <section class="cta" aria-labelledby="cta-title">
+            <div class="wrap cta-inner">
+                <h2 id="cta-title">Ready to build your first test bank?</h2>
+                <a class="qm-btn qm-btn-primary qm-btn-lg" href="login.html">Get started</a>
+            </div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="wrap">
+            <p>&copy; 2025 Lorenzo Gabriel D. Dacanay. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <script src="js/landing.js" defer></script>
+</body>
+</html>
